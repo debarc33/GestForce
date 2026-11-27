@@ -10,6 +10,14 @@ import { valorEnLetras } from '@/lib/fe/numero-a-letras'
 
 const fmt = (n: number) => '$' + Number(n).toLocaleString('es-CO', { minimumFractionDigits: 0 })
 const fmtDate = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('es-CO', { day: '2-digit', month: 'long', year: 'numeric' })
+// Fecha/hora exacta del ultimo envio a la DIAN (fe_sent_at), para mostrarla en el
+// tooltip del boton -- antes solo se podia ver yendo a Supabase (hallazgo del 27
+// nov 2026, mientras se investigaba por que un trackId de Habilitacion seguia
+// sin indexar: Deisy no tenia forma de confirmar DESDE GESTFORCE a que hora exacta
+// se habia hecho el envio original).
+const fmtDateTime = (iso: string) => new Date(iso).toLocaleString('es-CO', {
+  dateStyle: 'medium', timeStyle: 'medium', timeZone: 'America/Bogota',
+})
 
 const TAX_LABELS: Record<number, string> = { 0: '0%', 0.05: '5%', 0.19: '19%' }
 
@@ -792,7 +800,9 @@ export function DocumentViewer({ open, onClose, doc, autoPrint }: Props) {
             )}
             {canGenerateXml && doc.fe_xml_signed && (
               <button onClick={handleSendDian} disabled={dianBusy}
-                title={doc.fe_dian_status ? `Último resultado: ${doc.fe_dian_status}` : undefined}
+                title={doc.fe_dian_status
+                  ? `Último resultado: ${doc.fe_dian_status}` + (doc.fe_sent_at ? ` (enviado ${fmtDateTime(doc.fe_sent_at)})` : '')
+                  : undefined}
                 className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50 transition-colors border border-indigo-300 disabled:opacity-40">
                 <Send className="h-3.5 w-3.5" />
                 {dianBusy ? 'Enviando...' : doc.fe_dian_status ? `DIAN: ${doc.fe_dian_status}` : 'Enviar a la DIAN'}
