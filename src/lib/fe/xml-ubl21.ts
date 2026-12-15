@@ -377,11 +377,34 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
 
   const invoiceLines = p.items.map((item, i) => {
     const dianUnitCode = UNIT_TO_DIAN_UNIT_CODE[item.unit ?? 'und'] ?? '94'
+    // Regla Schematron FAV06/CAV06/DAV06 (Rechazo), confirmada idéntica para
+    // Factura/NC/ND en el Anexo Técnico: si la línea NO tiene cac:AllowanceCharge,
+    // LineExtensionAmount debe ser EXACTAMENTE igual a Price.PriceAmount *
+    // Price.BaseQuantity. GestForce mandaba BaseQuantity="1" fijo (en vez de la
+    // cantidad real, ver FBB04 "la cantidad real sobre la cual el precio aplica"),
+    // así que esta regla fallaba en cualquier línea con cantidad != 1 -- hallazgo
+    // 15 dic 2026, probablemente el más determinante de toda la auditoría por
+    // aplicar a prácticamente cualquier factura real con más de 1 unidad por línea.
+    // Si además el ítem tiene descuento (item.discount > 0), hace falta el grupo
+    // cac:AllowanceCharge (FBE01-08) para que la ecuación siga cuadrando, porque
+    // subtotal ya viene neto de descuento (ver *-new/page.tsx: quantity*unit_price*(1-discount/100)).
+    const baseAmount = item.quantity * item.unit_price
+    const hasDiscount = item.discount > 0
+    const discountAmount = hasDiscount ? baseAmount * (item.discount / 100) : 0
+    const allowanceChargeXml = hasDiscount ? `
+      <cac:AllowanceCharge>
+        <cbc:ID>1</cbc:ID>
+        <cbc:ChargeIndicator>false</cbc:ChargeIndicator>
+        <cbc:AllowanceChargeReason>Descuento comercial</cbc:AllowanceChargeReason>
+        <cbc:MultiplierFactorNumeric>${(item.discount / 100).toFixed(2)}</cbc:MultiplierFactorNumeric>
+        <cbc:Amount currencyID="COP">${fmt2(discountAmount)}</cbc:Amount>
+        <cbc:BaseAmount currencyID="COP">${fmt2(baseAmount)}</cbc:BaseAmount>
+      </cac:AllowanceCharge>` : ''
     return `
     <cac:${lineTag}>
       <cbc:ID>${i + 1}</cbc:ID>
       <cbc:${qtyTag} unitCode="${dianUnitCode}">${item.quantity}</cbc:${qtyTag}>
-      <cbc:LineExtensionAmount currencyID="COP">${fmt2(item.subtotal)}</cbc:LineExtensionAmount>
+      <cbc:LineExtensionAmount currencyID="COP">${fmt2(item.subtotal)}</cbc:LineExtensionAmount>${allowanceChargeXml}
       <cac:TaxTotal>
         <cbc:TaxAmount currencyID="COP">${fmt2(item.tax)}</cbc:TaxAmount>
         <cac:TaxSubtotal>
@@ -402,7 +425,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
       </cac:Item>
       <cac:Price>
         <cbc:PriceAmount currencyID="COP">${fmt6(item.unit_price)}</cbc:PriceAmount>
-        <cbc:BaseQuantity unitCode="${dianUnitCode}">1</cbc:BaseQuantity>
+        <cbc:BaseQuantity unitCode="${dianUnitCode}">${item.quantity}</cbc:BaseQuantity>
       </cac:Price>
     </cac:${lineTag}>`
   }).join('')
