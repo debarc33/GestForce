@@ -111,6 +111,28 @@ const DOC_TYPE_MAP: Record<string, { code: string; name: string }> = {
 }
 
 /**
+ * Hallazgo 15 dic 2026 (revisión completa del Anexo Técnico v1.9,
+ * Resolución 000165, tabla "13.2.6.1 Responsabilidades fiscales.xlsx"):
+ * cac:PartyTaxScheme/cbc:TaxLevelCode del Emisor es un campo OBLIGATORIO
+ * (cardinalidad 1..1, reglas CAJ26/CAK26/DAJ26/DAK26 según tipo de
+ * documento) que la DIAN valida contra esta lista exacta y RECHAZA si el
+ * valor no está en ella ("Responsabilidad informada por emisor no válido
+ * según lista"). Antes de este fix, xml-ubl21.ts no leía `fiscal_regime`
+ * en absoluto para este campo -- en su lugar, reusaba por error la misma
+ * etiqueta TaxLevelCode para el código CIIU (ver más abajo, ahora corregido
+ * a su propio elemento cbc:IndustryClassificationCode), así que el
+ * elemento obligatorio de responsabilidad tributaria del emisor o faltaba
+ * del todo, o traía un valor con formato de CIIU (ej. "4711") que nunca
+ * podía coincidir con esta lista -- causa adicional, independiente del
+ * ProfileID, de rechazo de TODAS las facturas/notas enviadas.
+ */
+const FISCAL_REGIME_TO_TAX_LEVEL_CODE: Record<string, string> = {
+  iva:                'O-48', // Impuesto sobre las ventas (Responsable de IVA)
+  no_iva:             'O-49', // No responsable de IVA
+  gran_contribuyente: 'O-13', // Gran contribuyente
+}
+
+/**
  * Forma de pago (hallazgo 20 nov 2026, comparado contra Siigo): antes este
  * bloque <cac:PaymentMeans>/<cac:PaymentTerms> no existia en absoluto -- la
  * DIAN nunca recibia si la venta era de contado o a credito. Codigos
@@ -322,6 +344,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
         <cbc:ID schemeID="31" schemeName="NIT">${nitOFE}</cbc:ID>
       </cac:PartyIdentification>
       <cac:PartyName><cbc:Name>${esc(p.company.name)}</cbc:Name></cac:PartyName>
+      ${p.company.ciiu_code ? `<cbc:IndustryClassificationCode>${esc(p.company.ciiu_code)}</cbc:IndustryClassificationCode>` : ''}
       <cac:PhysicalLocation>
         <cac:Address>
           <cbc:CityName>${esc(p.company.city)}</cbc:CityName>
@@ -332,7 +355,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
       <cac:PartyTaxScheme>
         <cbc:RegistrationName>${esc(p.company.legal_name ?? p.company.name)}</cbc:RegistrationName>
         <cbc:CompanyID schemeID="31" schemeName="NIT">${nitOFE}</cbc:CompanyID>
-        ${p.company.ciiu_code ? `<cbc:TaxLevelCode listName="48.17.13">${esc(p.company.ciiu_code)}</cbc:TaxLevelCode>` : ''}
+        <cbc:TaxLevelCode>${FISCAL_REGIME_TO_TAX_LEVEL_CODE[p.company.fiscal_regime ?? 'iva'] ?? 'O-48'}</cbc:TaxLevelCode>
         <cac:RegistrationAddress>
           <cbc:CityName>${esc(p.company.city)}</cbc:CityName>
           <cbc:CountrySubentity>${esc(p.company.department)}</cbc:CountrySubentity>
