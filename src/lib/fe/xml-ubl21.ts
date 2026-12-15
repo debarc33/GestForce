@@ -140,6 +140,16 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
     : p.invoiceTypeCode === '91'
     ? 'urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2'
     : 'urn:oasis:names:specification:ubl:schema:xsd:DebitNote-2'
+  // Anexo Técnico v1.9 (Resolución 000165), pág. 27: "Rechazo: Si este
+  // elemento no equivale al literal..." -- ProfileID debe ser el literal
+  // EXACTO según tipo de documento, no solo "DIAN 2.1". Antes de este fix,
+  // los tres tipos de documento mandaban solo "DIAN 2.1" (incompleto),
+  // causando rechazo automático de TODAS las facturas y notas enviadas.
+  const profileId  = p.invoiceTypeCode === '01'
+    ? 'DIAN 2.1: Factura Electrónica de Venta'
+    : p.invoiceTypeCode === '91'
+    ? 'DIAN 2.1: Nota Crédito de Factura Electrónica de Venta'
+    : 'DIAN 2.1: Nota Débito de Factura Electrónica de Venta'
   // El esquema UBL de CreditNote/DebitNote nombra sus líneas y su cantidad
   // distinto al de Invoice (CreditNoteLine/CreditedQuantity,
   // DebitNoteLine/DebitedQuantity) -- antes el código reusaba siempre
@@ -284,7 +294,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
 
   <cbc:UBLVersionID>UBL 2.1</cbc:UBLVersionID>
   <cbc:CustomizationID>10</cbc:CustomizationID>
-  <cbc:ProfileID>DIAN 2.1</cbc:ProfileID>
+  <cbc:ProfileID>${profileId}</cbc:ProfileID>
   <cbc:ProfileExecutionID>${p.tipAmb}</cbc:ProfileExecutionID>
   <cbc:ID>${esc(p.invoiceNumber)}</cbc:ID>
   <cbc:UUID schemeID="${p.tipAmb}" schemeName="${codeSchemeName}">${p.cufe}</cbc:UUID>

@@ -52,7 +52,7 @@ export default function EditInvoicePage() {
   const [autoPrint, setAutoPrint]         = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [noteType, setNoteType]           = useState<'credit' | 'debit' | null>(null)
-  const [viewingNote, setViewingNote]     = useState<CreditDebitNote | null>(null)
+  const [viewingNoteId, setViewingNoteId] = useState<string | null>(null)
   const [agentSaved, setAgentSaved]       = useState(false)
 
   const { data: invoice,      isLoading: loadingInvoice } = useInvoice(id)
@@ -61,6 +61,10 @@ export default function EditInvoicePage() {
   const { data: company            } = useCompany(activeCompanyId)
   const { data: allReceipts = []   } = useReceipts(activeCompanyId ?? undefined)
   const { data: creditDebitNotes = [] } = useCreditDebitNotes(id)
+  const viewingNote = useMemo(
+    () => creditDebitNotes.find(n => n.id === viewingNoteId) ?? null,
+    [creditDebitNotes, viewingNoteId]
+  )
   const { data: noteItems = []     } = useCreditDebitNoteItems(viewingNote?.id)
   const { data: commissionAgents = [] } = useCommissionAgents(activeCompanyId ?? undefined)
 
@@ -306,7 +310,7 @@ export default function EditInvoicePage() {
             </button>
           ))}
           {creditDebitNotes.map(n => (
-            <button key={n.id} onClick={() => setViewingNote(n)}
+            <button key={n.id} onClick={() => setViewingNoteId(n.id)}
               className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-mono font-medium transition-colors ${
                 n.type === 'credit'
                   ? 'text-orange-700 bg-orange-50 hover:bg-orange-100'
@@ -526,7 +530,7 @@ export default function EditInvoicePage() {
       {viewingNote && (
         <DocumentViewer
           open={!!viewingNote}
-          onClose={() => setViewingNote(null)}
+          onClose={() => setViewingNoteId(null)}
           doc={{
             id:                  viewingNote.id,
             type:                viewingNote.type === 'credit' ? 'credit_note' : 'debit_note',

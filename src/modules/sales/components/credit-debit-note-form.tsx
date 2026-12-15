@@ -284,10 +284,10 @@ export function CreditDebitNoteForm({ invoice, invoiceItems, noteType, companyId
                       </td>
                       <td className="px-2 py-1.5">
                         <div className="flex items-center justify-center gap-0.5">
-                          <button onClick={() => updateField(idx, 'quantity', Math.max(0.01, item.quantity - 1))}
+                          <button onClick={() => updateField(idx, 'quantity', Math.max(0, item.quantity - 1))}
                             className="rounded p-0.5 text-zinc-400 hover:bg-zinc-100"><Minus className="h-3 w-3" /></button>
-                          <input type="number" min={0.01} step={0.01} value={item.quantity}
-                            onChange={e => updateField(idx, 'quantity', Math.max(0.01, Number(e.target.value)))}
+                          <input type="number" min={0} step={0.01} value={item.quantity}
+                            onChange={e => updateField(idx, 'quantity', Math.max(0, Number(e.target.value)))}
                             className="w-12 rounded border border-zinc-200 bg-white px-1 py-0.5 text-xs text-center focus:border-blue-400 focus:outline-none" />
                           <button onClick={() => updateField(idx, 'quantity', item.quantity + 1)}
                             className="rounded p-0.5 text-zinc-400 hover:bg-zinc-100"><Plus className="h-3 w-3" /></button>

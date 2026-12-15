@@ -138,12 +138,16 @@ export async function POST(request: Request) {
     // Procesar según proveedor
     // ────────────────────────────────────────────────────────────────
 
+    // `await` explícito (no solo `return handleXxx(...)`) para que un throw
+    // ocurrido más adentro (p. ej. en processPaymentSuccess si no se pudo
+    // activar la suscripción) sí sea capturado por el catch de aquí abajo,
+    // en vez de escapar como una promesa rechazada sin manejar.
     if (providerName === 'stripe') {
-      return handleStripeWebhook(eventData, admin)
+      return await handleStripeWebhook(eventData, admin)
     } else if (providerName === 'bold') {
-      return handleBoldWebhook(eventData, admin)
+      return await handleBoldWebhook(eventData, admin)
     } else if (providerName === 'wompi') {
-      return handleWompiWebhook(eventData, admin)
+      return await handleWompiWebhook(eventData, admin)
     }
 
     return NextResponse.json({ received: true })
@@ -214,15 +218,16 @@ async function handleStripeWebhook(event: any, admin: any) {
     }
 
     if (metadata.order_id) {
-      await admin
+      const { error: orderUpdateError } = await admin
         .from('payment_orders')
         .update({
           payment_status: 'failed',
           provider_response: charge as unknown as Record<string, unknown>,
         })
         .eq('id', metadata.order_id)
+      if (orderUpdateError) console.error('Error marcando payment_order como failed (Stripe):', orderUpdateError)
 
-      await admin.from('payment_events').insert([
+      const { error: eventInsertError } = await admin.from('payment_events').insert([
         {
           order_id: metadata.order_id,
           event_type: 'payment_failed',
@@ -230,6 +235,7 @@ async function handleStripeWebhook(event: any, admin: any) {
           provider_event_data: charge as unknown as Record<string, unknown>,
         },
       ])
+      if (eventInsertError) console.error('Error registrando payment_event (Stripe failed):', eventInsertError)
     }
 
     return NextResponse.json({ success: true })
@@ -282,15 +288,16 @@ async function handleBoldWebhook(event: any, admin: any) {
         event
       )
     } else if (paymentStatus === 'failed') {
-      await admin
+      const { error: orderUpdateError } = await admin
         .from('payment_orders')
         .update({
           payment_status: 'failed',
           provider_response: event as unknown as Record<string, unknown>,
         })
         .eq('id', paymentOrder.id)
+      if (orderUpdateError) console.error('Error marcando payment_order como failed (Bold):', orderUpdateError)
 
-      await admin.from('payment_events').insert([
+      const { error: eventInsertError } = await admin.from('payment_events').insert([
         {
           order_id: paymentOrder.id,
           event_type: 'payment_failed',
@@ -298,6 +305,7 @@ async function handleBoldWebhook(event: any, admin: any) {
           provider_event_data: event as unknown as Record<string, unknown>,
         },
       ])
+      if (eventInsertError) console.error('Error registrando payment_event (Bold failed):', eventInsertError)
 
       return NextResponse.json({ success: true })
     }
@@ -314,7 +322,7 @@ async function handleBoldWebhook(event: any, admin: any) {
 
   if (purchase) {
     if (paymentStatus === 'completed') {
-      await admin
+      const { error: purchaseUpdateError } = await admin
         .from('one_time_purchases')
         .update({
           payment_status: 'completed',
@@ -322,14 +330,16 @@ async function handleBoldWebhook(event: any, admin: any) {
           provider_response: event as unknown as Record<string, unknown>,
         })
         .eq('id', purchase.id)
+      if (purchaseUpdateError) console.error('Error marcando one_time_purchase como completed:', purchaseUpdateError)
     } else if (paymentStatus === 'failed') {
-      await admin
+      const { error: purchaseUpdateError } = await admin
         .from('one_time_purchases')
         .update({
           payment_status: 'failed',
           provider_response: event as unknown as Record<string, unknown>,
         })
         .eq('id', purchase.id)
+      if (purchaseUpdateError) console.error('Error marcando one_time_purchase como failed:', purchaseUpdateError)
     }
 
     return NextResponse.json({ success: true })
@@ -361,7 +371,7 @@ async function processPaymentSuccess(
   providerData: any
 ) {
   // Actualizar estado del pago
-  await admin
+  const { error: orderUpdateError } = await admin
     .from('payment_orders')
     .update({
       payment_status: 'completed',
@@ -369,6 +379,7 @@ async function processPaymentSuccess(
       provider_response: providerData as unknown as Record<string, unknown>,
     })
     .eq('id', orderId)
+  if (orderUpdateError) console.error('Error marcando payment_order como completed:', orderUpdateError)
 
   // Fecha base del nuevo período: si la suscripción actual aún no ha vencido
   // (p. ej. el cliente paga durante el trial), el período pagado arranca al
@@ -413,12 +424,20 @@ async function processPaymentSuccess(
     companyUpdate.plan_id = planId
   }
 
-  const { data: company } = await admin
+  const { data: company, error: companyUpdateError } = await admin
     .from('companies')
     .update(companyUpdate)
     .eq('id', companyId)
     .select()
     .single()
+  if (companyUpdateError) {
+    // No seguir de largo: si la suscripción no quedó activada, es mejor que
+    // el proveedor (Stripe/Bold) reintente el webhook más tarde a que el
+    // cliente reciba el correo de "pago confirmado" sin tener la suscripción
+    // realmente activa en la base de datos.
+    console.error('Error activando la suscripción de la empresa tras el pago:', companyUpdateError)
+    throw new Error(`No se pudo activar la suscripción de la empresa: ${companyUpdateError.message}`)
+  }
 
   // Aprovisionar los módulos del plan comprado (si se especificó uno --
   // los pagos hechos antes de esta funcionalidad, o desde el checkout
@@ -428,7 +447,7 @@ async function processPaymentSuccess(
   }
 
   // Registrar evento
-  await admin.from('payment_events').insert([
+  const { error: eventInsertError } = await admin.from('payment_events').insert([
     {
       order_id: orderId,
       event_type: 'payment_completed',
@@ -436,6 +455,7 @@ async function processPaymentSuccess(
       provider_event_data: providerData as unknown as Record<string, unknown>,
     },
   ])
+  if (eventInsertError) console.error('Error registrando payment_event (completed):', eventInsertError)
 
   // Enviar email de confirmación
   if (company) {

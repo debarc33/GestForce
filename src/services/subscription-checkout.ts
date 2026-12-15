@@ -130,10 +130,14 @@ export async function createSubscriptionCheckout(opts: {
     checkoutUrl = session.url || ''
 
     // Actualizar orden con Stripe session ID
-    await admin
+    const { error: linkError } = await admin
       .from('payment_orders')
       .update({ provider_id: session.id })
       .eq('id', paymentOrder.id)
+
+    if (linkError) {
+      console.error('No se pudo asociar el session.id de Stripe a la orden:', linkError)
+    }
   } else if (provider.name === 'bold') {
     const boldModule = await import('@/services/bold')
 

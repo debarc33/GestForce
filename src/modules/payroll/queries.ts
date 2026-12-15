@@ -645,7 +645,8 @@ export async function generatePayrollItems(
   const totalSalaryBase = (employees as Employee[]).reduce((s, e) => s + e.salary, 0)
 
   // Borrar ítems existentes para el período
-  await supabase.from('payroll_items').delete().eq('period_id', periodId)
+  const { error: deleteError } = await supabase.from('payroll_items').delete().eq('period_id', periodId)
+  if (deleteError) throw new Error(deleteError.message)
 
   // Calcular e insertar
   const rows = (employees as Employee[]).map(emp => {

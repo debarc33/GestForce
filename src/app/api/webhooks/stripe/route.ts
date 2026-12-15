@@ -59,7 +59,7 @@ export async function POST(request: Request) {
       const { company_id, order_id, subscription_period } = metadata
 
       // Actualizar estado del pago
-      await admin
+      const { error: orderUpdateError } = await admin
         .from('payment_orders')
         .update({
           payment_status: 'completed',
@@ -67,6 +67,7 @@ export async function POST(request: Request) {
           provider_response: charge as unknown as Record<string, unknown>,
         })
         .eq('id', order_id)
+      if (orderUpdateError) console.error('Error marcando payment_order como completed:', orderUpdateError)
 
       // Calcular nueva fecha de vencimiento
       const today = new Date()
@@ -81,7 +82,7 @@ export async function POST(request: Request) {
       }
 
       // Actualizar empresa
-      const { data: company } = await admin
+      const { data: company, error: companyUpdateError } = await admin
         .from('companies')
         .update({
           subscription_status: 'active',
@@ -92,9 +93,16 @@ export async function POST(request: Request) {
         .eq('id', company_id)
         .select()
         .single()
+      if (companyUpdateError) {
+        // No seguir de largo: si la suscripción no quedó activada, es mejor
+        // que Stripe reintente el webhook más tarde a que el cliente reciba
+        // el correo de "pago confirmado" sin la suscripción realmente activa.
+        console.error('Error activando la suscripción de la empresa tras el pago:', companyUpdateError)
+        throw new Error(`No se pudo activar la suscripción de la empresa: ${companyUpdateError.message}`)
+      }
 
       // Registrar evento
-      await admin.from('payment_events').insert([
+      const { error: eventInsertError } = await admin.from('payment_events').insert([
         {
           order_id,
           event_type: 'payment_completed',
@@ -102,6 +110,7 @@ export async function POST(request: Request) {
           provider_event_data: event.data.object as unknown as Record<string, unknown>,
         },
       ])
+      if (eventInsertError) console.error('Error registrando payment_event (completed):', eventInsertError)
 
       // Enviar email de confirmación
       if (company) {
@@ -142,16 +151,17 @@ export async function POST(request: Request) {
 
       if (metadata.order_id) {
         // Actualizar estado del pago
-        await admin
+        const { error: orderUpdateError } = await admin
           .from('payment_orders')
           .update({
             payment_status: 'failed',
             provider_response: charge as unknown as Record<string, unknown>,
           })
           .eq('id', metadata.order_id)
+        if (orderUpdateError) console.error('Error marcando payment_order como failed:', orderUpdateError)
 
         // Registrar evento
-        await admin.from('payment_events').insert([
+        const { error: eventInsertError } = await admin.from('payment_events').insert([
           {
             order_id: metadata.order_id,
             event_type: 'payment_failed',
@@ -159,6 +169,7 @@ export async function POST(request: Request) {
             provider_event_data: event.data.object as unknown as Record<string, unknown>,
           },
         ])
+        if (eventInsertError) console.error('Error registrando payment_event (failed):', eventInsertError)
       }
 
       return NextResponse.json({ success: true })

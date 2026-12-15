@@ -235,10 +235,15 @@ async function handleInvoice(admin: AdminClient, invoiceId: string) {
 
   const fe_generated_at = new Date().toISOString()
 
-  await admin
+  const { error: updateError } = await admin
     .from('invoices')
     .update({ cufe, xml_ubl: finalXml, fe_generated_at, fe_xml_signed: signed })
     .eq('id', invoiceId)
+
+  if (updateError) {
+    console.error('Error guardando el XML DIAN de la factura:', updateError)
+    throw new Error(`No se pudo guardar el XML en la base de datos: ${updateError.message}`)
+  }
 
   return NextResponse.json({ cufe, xml: finalXml, fe_generated_at, signed })
 }
@@ -380,10 +385,15 @@ async function handleNote(admin: AdminClient, noteId: string) {
 
   const fe_generated_at = new Date().toISOString()
 
-  await admin
+  const { error: updateError } = await admin
     .from('credit_debit_notes')
     .update({ cude, xml_ubl: finalXml, fe_generated_at, fe_xml_signed: signed })
     .eq('id', noteId)
+
+  if (updateError) {
+    console.error('Error guardando el XML DIAN de la nota:', updateError)
+    throw new Error(`No se pudo guardar el XML en la base de datos: ${updateError.message}`)
+  }
 
   return NextResponse.json({ cufe: cude, xml: finalXml, fe_generated_at, signed })
 }
