@@ -43,6 +43,47 @@
 
 import type { DocCompany, DocCustomer, DocItem } from '@/modules/sales/components/document-viewer'
 import { buildVerificationUrl } from './qr'
+import { DEPARTMENT_NAME_TO_DANE_CODE, MUNICIPALITY_NAME_TO_DANE_CODE } from './dane-codes'
+
+/**
+ * Normaliza un nombre (departamento o municipio) para buscarlo en las
+ * tablas DANE: mayúsculas, sin tildes/diacríticos, espacios colapsados.
+ * GestForce guarda `company.city`/`company.department` como texto libre
+ * (Configuración → Empresa, sin validar contra la lista oficial), así
+ * que la normalización es necesaria para que coincidan con las claves
+ * de dane-codes.ts aunque el usuario haya tecleado tildes de forma
+ * distinta (ej. "Bogotá" vs "BOGOTA").
+ */
+function normalizeDaneName(s: string): string {
+  return s
+    .trim()
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+}
+
+/**
+ * Hallazgo 15 dic 2026 (revisión completa del Anexo Técnico v1.9, tablas
+ * "13.4.2 Departamentos" y "13.4.3 Municipios-CityName"): el Emisor de
+ * TODOS los documentos enviados hasta hoy le faltaban tres campos
+ * obligatorios con nivel "Rechazo" explícito -- ver dane-codes.ts para
+ * el detalle completo (numerales FAJ09/FAJ12/FAJ32). Esta función
+ * resuelve los códigos DANE reales a partir del departamento/ciudad que
+ * ya tiene configurados la empresa (texto libre), sin tocar nada de
+ * Configuración. Si el nombre no coincide con ningún valor oficial
+ * (error de tipeo, abreviatura, etc.), devuelve null para ese código en
+ * vez de inventar un valor -- xml-ubl21.ts omite el elemento entero en
+ * ese caso (igual de rechazado que hoy, pero sin arriesgar un valor
+ * incorrecto que sea más difícil de diagnosticar).
+ */
+function resolveDaneCodes(department: string | null | undefined, city: string | null | undefined): { departmentCode: string | null; cityCode: string | null } {
+  const deptKey = department ? normalizeDaneName(department) : ''
+  const departmentCode = DEPARTMENT_NAME_TO_DANE_CODE[deptKey] ?? null
+  const cityKey = city ? normalizeDaneName(city) : ''
+  const cityCode = (departmentCode && MUNICIPALITY_NAME_TO_DANE_CODE[departmentCode]?.[cityKey]) || null
+  return { departmentCode, cityCode }
+}
 
 /** NIT de la propia DIAN (800.197.268-4), usado como AuthorizationProviderID
  *  -- la entidad que autoriza la numeración es siempre la DIAN misma, sin
@@ -240,6 +281,10 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
   // TIPO de documento: NIT => persona jurídica: cualquier otro (CC/CE/TI/
   // PA, incluido el consumidor final sin identificar) => persona natural.
   const customerAdditionalAccountId = p.customer.doc_type === 'NIT' ? '1' : '2'
+
+  // Códigos DANE del Emisor (ver dane-codes.ts y resolveDaneCodes arriba
+  // -- hallazgo 15 dic 2026, FAJ09/FAJ12/FAJ32, los tres "Rechazo").
+  const emisorDane = resolveDaneCodes(p.company.department, p.company.city)
 
   // Fase G: antes esto SIEMPRE caía en 'CreditNote' para invoiceTypeCode
   // '92' (Nota Débito) -- bug real, no solo de notas débito "pendientes":
@@ -472,8 +517,10 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
       ${p.company.ciiu_code ? `<cbc:IndustryClassificationCode>${esc(p.company.ciiu_code)}</cbc:IndustryClassificationCode>` : ''}
       <cac:PhysicalLocation>
         <cac:Address>
+          ${emisorDane.cityCode ? `<cbc:ID>${emisorDane.cityCode}</cbc:ID>` : ''}
           <cbc:CityName>${esc(p.company.city)}</cbc:CityName>
           <cbc:CountrySubentity>${esc(p.company.department)}</cbc:CountrySubentity>
+          ${emisorDane.departmentCode ? `<cbc:CountrySubentityCode>${emisorDane.departmentCode}</cbc:CountrySubentityCode>` : ''}
           <cac:Country><cbc:IdentificationCode>CO</cbc:IdentificationCode></cac:Country>
         </cac:Address>
       </cac:PhysicalLocation>
@@ -484,6 +531,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
         <cac:RegistrationAddress>
           <cbc:CityName>${esc(p.company.city)}</cbc:CityName>
           <cbc:CountrySubentity>${esc(p.company.department)}</cbc:CountrySubentity>
+          ${emisorDane.departmentCode ? `<cbc:CountrySubentityCode>${emisorDane.departmentCode}</cbc:CountrySubentityCode>` : ''}
           <cac:Country><cbc:IdentificationCode>CO</cbc:IdentificationCode></cac:Country>
         </cac:RegistrationAddress>
         <cac:TaxScheme><cbc:ID>01</cbc:ID><cbc:Name>IVA</cbc:Name></cac:TaxScheme>
