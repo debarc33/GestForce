@@ -68,6 +68,7 @@ export interface DocCustomer {
 export interface DocItem {
   product_name: string
   sku?: string | null
+  unit?: string | null   // 'und'/'kg'/'hora'/... -- cbc:InvoicedQuantity/@unitCode (ver mapeo en xml-ubl21.ts, hallazgo 15 dic 2026)
   quantity: number
   unit_price: number
   discount: number

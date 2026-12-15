@@ -156,6 +156,49 @@ const LEGAL_ORG_TYPE_TO_ADDITIONAL_ACCOUNT_ID: Record<string, string> = {
 }
 
 /**
+ * Hallazgo 15 dic 2026 (revisión completa del Anexo Técnico v1.9, tabla
+ * "13.3.6 Unidades de Cantidad @unitCode" -- 367 códigos oficiales, y
+ * numerales FAV05 / FBB05 (ambos nivel "R" = Rechazo): "La unidad de la
+ * cantidad utilizada no existe en la lista de unidades"):
+ *
+ * TODAS las líneas de TODOS los documentos que GestForce ha enviado
+ * alguna vez usaban unitCode="NAL" -- un código que NO aparece en ningún
+ * lugar de las 367 filas de esa tabla oficial, ni en ninguna otra parte
+ * de las 753 páginas del Anexo Técnico (verificado por búsqueda de texto
+ * completo). Esto aplica tanto a cbc:InvoicedQuantity/CreditedQuantity/
+ * DebitedQuantity (FAV05/CAV.../DAV...) como a cac:Price/cbc:BaseQuantity
+ * (FBB05) -- ambos elementos, en cada línea, con nivel "Rechazo" explícito.
+ * Es decir: antes de este fix, cada línea de cada factura/nota enviada
+ * tenía DOS motivos de rechazo garantizados, independientes de ProfileID,
+ * TaxLevelCode o cualquier otro hallazgo de esta sesión -- posiblemente
+ * la causa más fundamental de todas, porque se dispara en cada línea sin
+ * excepción, no solo una vez por documento.
+ *
+ * GestForce ya tiene su propio campo `unit` por producto (ver
+ * src/modules/products/schemas.ts, UNITS), pero nunca se mapeaba al
+ * código oficial de la DIAN -- se ignoraba del todo y se usaba el literal
+ * fijo "NAL". Este mapeo traduce cada valor interno de GestForce al
+ * código real de la tabla 13.3.6 (ej. 'kg' -> 'KGM', 'hora' -> 'HUR').
+ * 'und'/'otro'/cualquier valor no mapeado cae al código genérico oficial
+ * de "Unidad" (94).
+ */
+const UNIT_TO_DIAN_UNIT_CODE: Record<string, string> = {
+  und:    '94',  // Unidad
+  kg:     'KGM', // Kilogramo
+  g:      'GRM', // Gramo
+  lt:     'LTR', // Litro
+  ml:     'MLT', // Mililitro
+  m:      'MTR', // Metro
+  m2:     'MTK', // Metro cuadrado
+  m3:     'MTQ', // Metro cúbico
+  caja:   'BX',  // Caja
+  par:    'PR',  // Par
+  docena: 'DZN', // Docena
+  hora:   'HUR', // Hora
+  otro:   '94',  // Sin equivalente directo -> Unidad (fallback seguro)
+}
+
+/**
  * Forma de pago (hallazgo 20 nov 2026, comparado contra Siigo): antes este
  * bloque <cac:PaymentMeans> no existia en absoluto -- la DIAN nunca recibia
  * si la venta era de contado o a credito.
@@ -287,10 +330,12 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
         </cac:TaxCategory>
       </cac:TaxSubtotal>`).join('')
 
-  const invoiceLines = p.items.map((item, i) => `
+  const invoiceLines = p.items.map((item, i) => {
+    const dianUnitCode = UNIT_TO_DIAN_UNIT_CODE[item.unit ?? 'und'] ?? '94'
+    return `
     <cac:${lineTag}>
       <cbc:ID>${i + 1}</cbc:ID>
-      <cbc:${qtyTag} unitCode="NAL">${item.quantity}</cbc:${qtyTag}>
+      <cbc:${qtyTag} unitCode="${dianUnitCode}">${item.quantity}</cbc:${qtyTag}>
       <cbc:LineExtensionAmount currencyID="COP">${fmt2(item.subtotal)}</cbc:LineExtensionAmount>
       <cac:TaxTotal>
         <cbc:TaxAmount currencyID="COP">${fmt2(item.tax)}</cbc:TaxAmount>
@@ -312,9 +357,10 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
       </cac:Item>
       <cac:Price>
         <cbc:PriceAmount currencyID="COP">${fmt6(item.unit_price)}</cbc:PriceAmount>
-        <cbc:BaseQuantity unitCode="NAL">1</cbc:BaseQuantity>
+        <cbc:BaseQuantity unitCode="${dianUnitCode}">1</cbc:BaseQuantity>
       </cac:Price>
-    </cac:${lineTag}>`).join('')
+    </cac:${lineTag}>`
+  }).join('')
 
   const billingReference = p.referencedInvoice ? `
   <cac:BillingReference>

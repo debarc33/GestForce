@@ -301,12 +301,26 @@ async function handleNote(admin: AdminClient, noteId: string) {
   // A diferencia de invoice_items, credit_debit_note_items SÍ guarda su
   // propio product_name/sku (no hace falta resolverlos contra products) --
   // se usan tal cual, en vez de resolveItems() (que es para invoice_items).
+  //
+  // unit: hallazgo 15 dic 2026 -- a diferencia de product_name/sku,
+  // credit_debit_note_items NO guarda su propia copia de la unidad, así
+  // que hace falta resolverla contra products por product_id (igual que
+  // resolveItems() hace para facturas), para que cbc:CreditedQuantity/
+  // DebitedQuantity @unitCode no vuelva a mandar el literal fijo "NAL".
+  const noteItemProductIds = [...new Set((items ?? []).map((i: { product_id: string | null }) => i.product_id).filter(Boolean))] as string[]
+  let noteItemUnitMap: Record<string, string | null> = {}
+  if (noteItemProductIds.length > 0) {
+    const { data: noteProds } = await admin.from('products').select('id, unit').in('id', noteItemProductIds)
+    noteItemUnitMap = Object.fromEntries((noteProds ?? []).map((p: { id: string; unit: string | null }) => [p.id, p.unit]))
+  }
+
   const docItems = (items ?? []).map((i: {
-    product_name: string; sku: string | null; quantity: number; unit_price: number; discount: number
+    product_id: string | null; product_name: string; sku: string | null; quantity: number; unit_price: number; discount: number
     tax_rate: number; subtotal: number; tax: number; total: number
   }) => ({
     product_name: i.product_name ?? '',
     sku: i.sku ?? null,
+    unit: i.product_id ? (noteItemUnitMap[i.product_id] ?? null) : null,
     quantity: Number(i.quantity),
     unit_price: Number(i.unit_price),
     discount: Number(i.discount),
@@ -412,15 +426,18 @@ async function resolveItems(
   }>
 ) {
   const productIds = [...new Set(items.map(i => i.product_id).filter(Boolean))] as string[]
-  let productMap: Record<string, { name: string; sku: string | null }> = {}
+  // unit: hallazgo 15 dic 2026 -- hace falta para mapear cbc:InvoicedQuantity/@unitCode
+  // en xml-ubl21.ts (antes se mandaba el literal fijo, invalido, "NAL").
+  let productMap: Record<string, { name: string; sku: string | null; unit: string | null }> = {}
   if (productIds.length > 0) {
-    const { data: prods } = await admin.from('products').select('id, name, sku').in('id', productIds)
-    productMap = Object.fromEntries((prods ?? []).map((p: { id: string; name: string; sku: string | null }) => [p.id, { name: p.name, sku: p.sku }]))
+    const { data: prods } = await admin.from('products').select('id, name, sku, unit').in('id', productIds)
+    productMap = Object.fromEntries((prods ?? []).map((p: { id: string; name: string; sku: string | null; unit: string | null }) => [p.id, { name: p.name, sku: p.sku, unit: p.unit }]))
   }
 
   return items.map(i => ({
     product_name: i.product_id ? (productMap[i.product_id]?.name ?? '') : '',
     sku: i.product_id ? (productMap[i.product_id]?.sku ?? null) : null,
+    unit: i.product_id ? (productMap[i.product_id]?.unit ?? null) : null,
     quantity: Number(i.quantity),
     unit_price: Number(i.unit_price),
     discount: Number(i.discount),
