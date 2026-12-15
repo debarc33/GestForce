@@ -125,6 +125,12 @@ export interface DocData {
   fe_track_id?:    string | null
   fe_dian_status?: string | null
   fe_sent_at?:     string | null
+  /** Respuesta cruda (ya parseada a JSON) de la última llamada a la DIAN
+   *  (SendTestSetAsync o GetStatus) -- hallazgo 15 dic 2026: este dato ya
+   *  se guardaba en cada envío/consulta pero nunca se mostraba en ningún
+   *  lado, solo el resumen de una palabra (fe_dian_status). Puede traer
+   *  más detalle que el mensaje amigable (p. ej. errorMessageList). */
+  fe_dian_response?: unknown
 }
 
 interface Props {
@@ -141,6 +147,7 @@ export function DocumentViewer({ open, onClose, doc, autoPrint }: Props) {
   const [emailBusy, setEmailBusy] = useState(false)
   const [dianBusy, setDianBusy] = useState(false)
   const [statusBusy, setStatusBusy] = useState(false)
+  const [showDianDetail, setShowDianDetail] = useState(false)
 
   const companyName = doc.company?.name ?? 'GestForce'
   const isTicket    = doc.document_type === 'ticket'
@@ -818,6 +825,17 @@ export function DocumentViewer({ open, onClose, doc, autoPrint }: Props) {
                 {statusBusy ? 'Consultando...' : 'Consultar estado'}
               </button>
             )}
+            {/* Hallazgo 15 dic 2026: fe_dian_response ya se guardaba en cada
+                envío/consulta pero nunca se mostraba en ningún lado, solo
+                el resumen de una palabra (fe_dian_status) -- puede traer
+                más detalle (p. ej. errorMessageList) que vale la pena ver
+                al diagnosticar por qué un documento no indexa/se rechaza. */}
+            {doc.fe_dian_response != null && (
+              <button onClick={() => setShowDianDetail((v) => !v)}
+                className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100 transition-colors border border-zinc-300">
+                {showDianDetail ? 'Ocultar detalle técnico' : 'Ver detalle técnico DIAN'}
+              </button>
+            )}
             <button onClick={handlePrint}
               className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium bg-zinc-800 text-white hover:bg-zinc-700 transition-colors">
               <Printer className="h-3.5 w-3.5" />
@@ -828,6 +846,17 @@ export function DocumentViewer({ open, onClose, doc, autoPrint }: Props) {
             </button>
           </div>
         </div>
+
+        {showDianDetail && doc.fe_dian_response != null && (
+          <div className="px-4 py-3 border-b border-zinc-100 bg-zinc-50">
+            <p className="mb-1.5 text-xs font-semibold text-zinc-500 uppercase tracking-wide">
+              Respuesta cruda de la DIAN (último envío/consulta)
+            </p>
+            <pre className="max-h-64 overflow-auto rounded-lg bg-zinc-900 p-3 text-[11px] leading-relaxed text-zinc-100 whitespace-pre-wrap break-all">
+              {JSON.stringify(doc.fe_dian_response, null, 2)}
+            </pre>
+          </div>
+        )}
 
         {/* Document */}
         <div ref={printRef} className="bg-white overflow-hidden">

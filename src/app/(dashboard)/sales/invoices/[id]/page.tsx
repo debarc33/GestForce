@@ -147,6 +147,7 @@ export default function EditInvoicePage() {
     fe_track_id:     invoice.fe_track_id      ?? null,
     fe_dian_status:  invoice.fe_dian_status   ?? null,
     fe_sent_at:      invoice.fe_sent_at       ?? null,
+    fe_dian_response: invoice.fe_dian_response ?? null,
     company:    company ? { ...company, dian_resolution: company.dian_resolution ?? null } : null,
     customer:   invoice.customer ? {
       name:       invoice.customer.name,
@@ -555,6 +556,7 @@ export default function EditInvoicePage() {
             fe_track_id:         viewingNote.fe_track_id      ?? null,
             fe_dian_status:      viewingNote.fe_dian_status   ?? null,
             fe_sent_at:          viewingNote.fe_sent_at       ?? null,
+            fe_dian_response:    viewingNote.fe_dian_response ?? null,
             company: company ? { ...company, dian_resolution: company.dian_resolution ?? null } : null,
             customer: invoice.customer ? {
               name:       invoice.customer.name,
