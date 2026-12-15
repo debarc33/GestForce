@@ -31,6 +31,7 @@ export interface DocCompany {
   phone?: string | null
   email?: string | null
   fiscal_regime?: string | null
+  legal_organization_type?: string | null   // 'juridica' | 'natural' -- cbc:AdditionalAccountID del Emisor
   // DIAN
   dian_resolution?: string | null
   dian_resolution_date?: string | null

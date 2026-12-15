@@ -195,6 +195,7 @@ export default function SettingsPage() {
         phone:                company.phone                ?? '',
         email:                company.email                ?? '',
         fiscal_regime:        company.fiscal_regime        ?? 'iva',
+        legal_organization_type: company.legal_organization_type ?? 'natural',
         ciiu_code:            company.ciiu_code            ?? '',
         dian_resolution:      company.dian_resolution      ?? '',
         dian_resolution_date: company.dian_resolution_date ?? '',
@@ -536,6 +537,16 @@ export default function SettingsPage() {
                   <option value="iva">Responsable de IVA</option>
                   <option value="no_iva">No Responsable de IVA</option>
                   <option value="gran_contribuyente">Gran Contribuyente</option>
+                </select>
+              </div>
+              <div>
+                <label className={lbl}>
+                  Tipo de organización
+                  <span className="text-muted-foreground font-normal ml-1">(para la DIAN)</span>
+                </label>
+                <select value={companyForm.legal_organization_type ?? 'natural'} onChange={cf('legal_organization_type')} className={fieldCls}>
+                  <option value="natural">Persona Natural</option>
+                  <option value="juridica">Persona Jurídica</option>
                 </select>
               </div>
               <div>

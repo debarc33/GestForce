@@ -78,6 +78,7 @@ export interface XMLInvoiceParams {
   referencedCUFE?:    string | null
   company:   DocCompany & {
     nit: string; ciiu_code?: string | null; dian_prefix?: string | null
+    legal_organization_type?: string | null  // 'juridica' | 'natural' -- cbc:AdditionalAccountID del Emisor (ver migracion 051)
     /** Campos de la Resolución de Facturación DIAN (Configuración → Fiscal).
      *  Si falta alguno, se omite sts:InvoiceControl entero (ver comentario
      *  de archivo) -- no se envía un bloque a medias. */
@@ -133,19 +134,69 @@ const FISCAL_REGIME_TO_TAX_LEVEL_CODE: Record<string, string> = {
 }
 
 /**
+ * Hallazgo 15 dic 2026 (revisión completa del Anexo Técnico v1.9, tabla
+ * "13.2.3. Tipo de organización jurídica (Personas Natural y Juridica)
+ * cbc AdditionalAccountID" -- código 1=Persona Jurídica, 2=Persona Natural,
+ * cardinalidad 1..1, numerales CAJ02/FAJ-equiv./DAJ-equiv.: "Rechazo: Si
+ * este elemento no corresponde a un valor de la columna Código"):
+ *
+ * cac:AccountingSupplierParty/cbc:AdditionalAccountID describe el tipo de
+ * organización jurídica del EMISOR -- un dato FIJO de la propia empresa,
+ * que nunca cambia de una factura a otra. Antes de este fix, xml-ubl21.ts
+ * reusaba por error la misma variable `isFinal` (que describe si el
+ * CLIENTE de esa venta en particular tiene o no doc_number) también para
+ * el Emisor -- así que el tipo de organización de la empresa cambiaba
+ * según el cliente de cada factura, en vez de ser un valor constante.
+ * Se agrega legal_organization_type en Configuración (migración 051) como
+ * fuente correcta y fija para este campo del Emisor.
+ */
+const LEGAL_ORG_TYPE_TO_ADDITIONAL_ACCOUNT_ID: Record<string, string> = {
+  juridica: '1',
+  natural:  '2',
+}
+
+/**
  * Forma de pago (hallazgo 20 nov 2026, comparado contra Siigo): antes este
- * bloque <cac:PaymentMeans>/<cac:PaymentTerms> no existia en absoluto -- la
- * DIAN nunca recibia si la venta era de contado o a credito. Codigos
- * 1=Contado, 2=Credito, convencion estandar usada por el software de
- * facturacion electronica en Colombia -- pendiente de verificar contra un
- * XML real validado por la DIAN si se presenta algun problema de
- * validacion especifico de este bloque.
+ * bloque <cac:PaymentMeans> no existia en absoluto -- la DIAN nunca recibia
+ * si la venta era de contado o a credito.
+ *
+ * Hallazgo 15 dic 2026 (revision completa del Anexo Tecnico, tabla
+ * "13.3.4.1 Formas de Pago cbc PaymentMeans ID": 1=Contado, 2=Credito,
+ * numeral FAN02/CAN02/DAN02, ruta exacta /Invoice/cac:PaymentMeans/cbc:ID
+ * -- cac:PaymentTerms NO existe en ningun lugar del Anexo Tecnico, es un
+ * elemento inventado que esta sesion habia agregado por error): el codigo
+ * Contado/Credito habia quedado en <cac:PaymentMeans><cbc:ID> SIEMPRE fijo
+ * en "1" (Contado), y el codigo real (segun p.paymentForm) se escribia en
+ * cambio dentro de un bloque <cac:PaymentTerms><cbc:PaymentMeansID>
+ * inexistente en el estandar de la DIAN -- es decir, cualquier venta a
+ * credito se reportaba igual como "Contado" en el XML real enviado a la
+ * DIAN. Corregido: el codigo 1/2 ahora va en cac:PaymentMeans/cbc:ID (la
+ * ruta correcta) y se elimino el bloque cac:PaymentTerms inventado.
+ *
+ * Segundo hallazgo, el mismo dia, revisando los numerales CAN01-05/DAN01-05
+ * (Notas Credito/Debito): el grupo <cac:PaymentMeans> completo es
+ * OBLIGATORIO tambien para notas credito y debito ("Rechazo si grupo no
+ * informado" -- nivel R, rechazo real, no solo notificacion), exactamente
+ * igual que para facturas. El codigo anterior SOLO emitia este bloque
+ * cuando invoiceTypeCode === '01' (factura) -- las notas (91/92) jamas
+ * llevaron este grupo obligatorio en ningun XML enviado hasta hoy. Esto es
+ * un motivo de rechazo garantizado e independiente de todo lo demas para
+ * las 10 notas credito + 10 notas debito del set de pruebas -- muy
+ * probablemente la explicacion real de por que las notas se quedan en 0
+ * aceptadas en el grafico de la DIAN, incluso cuando las facturas sí
+ * llegan a evaluarse (aunque sea para ser rechazadas). Corregido quitando
+ * la condicion invoiceTypeCode === '01' -- el bloque ahora se emite
+ * siempre, para los 3 tipos de documento.
  */
 export function generateXMLUBL21(p: XMLInvoiceParams): string {
   const nitOFE   = (p.company.nit ?? '').split('-')[0].replace(/[^0-9]/g, '')
   const numAdq   = (p.customer.doc_number ?? '222222222222').replace(/[^0-9]/g, '')
   const docType  = DOC_TYPE_MAP[p.customer.doc_type ?? 'CC'] ?? { code: '13', name: 'Cédula de ciudadanía' }
-  const isFinal  = !p.customer.doc_number  // consumidor final
+  // Hallazgo 15 dic 2026: el tipo de organización del ADQUIRIENTE (1..1,
+  // mismo numeral 13.2.3) tampoco es "tiene o no doc_number" -- depende del
+  // TIPO de documento: NIT => persona jurídica: cualquier otro (CC/CE/TI/
+  // PA, incluido el consumidor final sin identificar) => persona natural.
+  const customerAdditionalAccountId = p.customer.doc_type === 'NIT' ? '1' : '2'
 
   // Fase G: antes esto SIEMPRE caía en 'CreditNote' para invoiceTypeCode
   // '92' (Nota Débito) -- bug real, no solo de notas débito "pendientes":
@@ -181,6 +232,34 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
     : p.invoiceTypeCode === '91' ? 'CreditNoteLine' : 'DebitNoteLine'
   const qtyTag     = p.invoiceTypeCode === '01' ? 'InvoicedQuantity'
     : p.invoiceTypeCode === '91' ? 'CreditedQuantity' : 'DebitedQuantity'
+  // Hallazgo 15 dic 2026, misma familia de bug que lineTag/qtyTag arriba
+  // (nombres de elementos propios de cada esquema UBL) pero a nivel del
+  // propio documento: el UBL 2.1 Invoice.xsd define cbc:InvoiceTypeCode,
+  // pero CreditNote.xsd define cbc:CreditNoteTypeCode y DebitNote.xsd
+  // define cbc:DebitNoteTypeCode -- son elementos DISTINTOS, ninguno de
+  // los tres esquemas declara los otros dos nombres en esa posición. El
+  // código emitía SIEMPRE <cbc:InvoiceTypeCode> sin importar el rootTag,
+  // así que toda nota (root <CreditNote>/<DebitNote>) traía un elemento
+  // que no pertenece a ese esquema -- muy probablemente la causa más
+  // básica y determinante de que absolutamente ninguna nota (ni crédito
+  // ni débito) haya sido nunca procesada: esto falla la validación de
+  // esquema XSD, un paso anterior a cualquier regla de negocio del Anexo
+  // Técnico (como el PaymentMeans faltante, corregido más abajo).
+  const typeCodeTag = p.invoiceTypeCode === '01' ? 'InvoiceTypeCode'
+    : p.invoiceTypeCode === '91' ? 'CreditNoteTypeCode' : 'DebitNoteTypeCode'
+  // El VALOR de CreditNoteTypeCode/DebitNoteTypeCode no es el mismo código
+  // "91"/"92" de la tabla 13.1.3 (Tipo de Documento -- esos dos códigos son,
+  // según su propia columna "Uso", "Exclusivo en referencias a documentos",
+  // es decir para cuando OTRO documento referencia a esta nota, no para
+  // el propio tipo de la nota). El valor de este campo sale de las tablas
+  // 13.1.5.2/13.1.5.3 (Documento CreditNote/DebitNote): 20/30 = con
+  // referencia a una factura electrónica (el default de la DIAN si no se
+  // informa), 22/32 = sin referencia -- GestForce siempre genera la nota
+  // ligada a una factura, así que usa 20/30 salvo que no haya
+  // referencedInvoice.
+  const typeCodeValue = p.invoiceTypeCode === '01' ? p.invoiceTypeCode
+    : p.invoiceTypeCode === '91' ? (p.referencedInvoice ? '20' : '22')
+    : (p.referencedInvoice ? '30' : '32')
   // El Anexo Técnico llama "CUDE" (no "CUFE") al código de notas -- el
   // esquema del UUID debe decirlo, aunque el valor del hash viaja en el
   // mismo campo `cufe` de este tipo por compatibilidad.
@@ -322,7 +401,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
   <cbc:UUID schemeID="${p.tipAmb}" schemeName="${codeSchemeName}">${p.cufe}</cbc:UUID>
   <cbc:IssueDate>${p.issueDate}</cbc:IssueDate>
   <cbc:IssueTime>${p.issueTime}</cbc:IssueTime>
-  <cbc:InvoiceTypeCode>${p.invoiceTypeCode}</cbc:InvoiceTypeCode>
+  <cbc:${typeCodeTag}>${typeCodeValue}</cbc:${typeCodeTag}>
   ${p.notes ? `<cbc:Note>${esc(p.notes)}</cbc:Note>` : ''}
   <cbc:DocumentCurrencyCode>COP</cbc:DocumentCurrencyCode>
   <cbc:LineCountNumeric>${p.items.length}</cbc:LineCountNumeric>
@@ -338,7 +417,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
 
   <!-- Emisor -->
   <cac:AccountingSupplierParty>
-    <cbc:AdditionalAccountID>${isFinal ? '2' : '1'}</cbc:AdditionalAccountID>
+    <cbc:AdditionalAccountID>${LEGAL_ORG_TYPE_TO_ADDITIONAL_ACCOUNT_ID[p.company.legal_organization_type ?? 'natural'] ?? '2'}</cbc:AdditionalAccountID>
     <cac:Party>
       <cac:PartyIdentification>
         <cbc:ID schemeID="31" schemeName="NIT">${nitOFE}</cbc:ID>
@@ -373,7 +452,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
 
   <!-- Adquiriente -->
   <cac:AccountingCustomerParty>
-    <cbc:AdditionalAccountID>${isFinal ? '2' : '1'}</cbc:AdditionalAccountID>
+    <cbc:AdditionalAccountID>${customerAdditionalAccountId}</cbc:AdditionalAccountID>
     <cac:Party>
       <cac:PartyIdentification>
         <cbc:ID schemeID="${docType.code}" schemeName="${docType.name}">${numAdq}</cbc:ID>
@@ -391,17 +470,12 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
     </cac:Party>
   </cac:AccountingCustomerParty>
 
-  ${p.invoiceTypeCode === '01' ? `<!-- Forma de pago -->
+  <!-- Forma de pago -->
   <cac:PaymentMeans>
-    <cbc:ID>1</cbc:ID>
+    <cbc:ID>${p.paymentForm === 'credito' ? '2' : '1'}</cbc:ID>
     <cbc:PaymentMeansCode>${p.paymentForm === 'credito' ? '1' : '10'}</cbc:PaymentMeansCode>
     ${p.dueDate ? `<cbc:PaymentDueDate>${p.dueDate}</cbc:PaymentDueDate>` : ''}
   </cac:PaymentMeans>
-  <cac:PaymentTerms>
-    <cbc:ID>1</cbc:ID>
-    <cbc:PaymentMeansID>${p.paymentForm === 'credito' ? '2' : '1'}</cbc:PaymentMeansID>
-    <cbc:Amount currencyID="COP">${fmt2(p.total)}</cbc:Amount>
-  </cac:PaymentTerms>` : ''}
 
   <!-- Totales de impuesto -->
   <cac:TaxTotal>
