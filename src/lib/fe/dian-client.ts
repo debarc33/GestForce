@@ -170,9 +170,21 @@ async function callDianOperation<T>(params: {
   resultElementName: string
   dryRun?: boolean
 }): Promise<DianCallResult<T> & { requestXml: string }> {
+  // Hallazgo 16 dic 2026: la URL que el portal de la DIAN muestra al usuario
+  // (y que Deisy copió a Configuración) es la del WSDL de metadatos
+  // (".../WcfDianCustomerServices.svc?wsdl"), no el endpoint limpio. Esa
+  // query string terminaba literalmente dentro del <wsa:To> del sobre SOAP
+  // firmado (ver dian-soap.ts) -- si la DIAN valida esa direccion contra el
+  // endpoint real, un <wsa:To> con "?wsdl" podria explicar que el envio
+  // "se reciba" (ZipKey + errorMessageList vacio) pero nunca quede indexado
+  // para GetStatus (statusCode 66 "TrackId no existe" de forma indefinida,
+  // no transitoria). Se normaliza aqui para no depender de que el campo en
+  // Configuracion este limpio -- ademas de corregirlo ahi.
+  const apiUrl = params.apiUrl.split('?')[0].replace(/\/+$/, '')
+
   const { keyPem, certDerBuf } = extractForSoap(params.pfxBuffer, params.pfxPassword)
   const requestXml = buildSignedSoapEnvelope({
-    toUrl: params.apiUrl,
+    toUrl: apiUrl,
     operation: params.operation,
     fields: params.fields,
     certDerBuf,
@@ -184,7 +196,7 @@ async function callDianOperation<T>(params: {
   }
 
   const action = `${DIAN_NS}/IWcfDianCustomerServices/${params.operation}`
-  const res = await fetch(params.apiUrl, {
+  const res = await fetch(apiUrl, {
     method: 'POST',
     headers: { 'Content-Type': `application/soap+xml; charset=utf-8; action="${action}"` },
     body: requestXml,
