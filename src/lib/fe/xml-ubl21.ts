@@ -312,6 +312,20 @@ const DEBIT_REASON_TO_DISCREPANCY: Record<string, { code: string; description: s
  */
 export function generateXMLUBL21(p: XMLInvoiceParams): string {
   const nitOFE   = (p.company.nit ?? '').split('-')[0].replace(/[^0-9]/g, '')
+  // Dígito de verificación (DV) del NIT propio, si el usuario lo escribió
+  // con guion en Configuración (ej. "900123456-7", el placeholder que ya
+  // usa esa pantalla). Hallazgo 16dic2026: es OBLIGATORIO como @schemeID
+  // en PartyIdentification/ID y PartyTaxScheme|PartyLegalEntity/CompanyID
+  // del Emisor cuando @schemeName="31" (identificado por NIT) -- la DIAN
+  // rechaza si falta ("No está informado el DV del NIT", regla CAJ24a).
+  // Nunca se recalcula con el algoritmo módulo 11 para no arriesgar un
+  // valor distinto al que la empresa ya tiene registrado ante la DIAN;
+  // si el usuario no escribió el guion en Configuración, este campo
+  // queda vacío y el documento seguirá siendo rechazado por esta regla
+  // hasta que lo complete.
+  const nitDV = (p.company.nit ?? '').includes('-')
+    ? (p.company.nit ?? '').split('-').pop()!.replace(/[^0-9]/g, '')
+    : ''
   const numAdq   = (p.customer.doc_number ?? '222222222222').replace(/[^0-9]/g, '')
   const docType  = DOC_TYPE_MAP[p.customer.doc_type ?? 'CC'] ?? { code: '13', name: 'Cédula de ciudadanía' }
   // Hallazgo 15 dic 2026: el tipo de organización del ADQUIRIENTE (1..1,
@@ -502,17 +516,6 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
     </cac:InvoiceDocumentReference>
   </cac:BillingReference>` : ''
 
-  // Dígito de verificación (DV) del NIT propio, si el usuario lo escribió
-  // con guion en Configuración (ej. "900123456-7", el placeholder que ya
-  // usa esa pantalla) -- se usa solo como atributo schemeID de
-  // sts:ProviderID, nunca se recalcula con el algoritmo módulo 11 para no
-  // arriesgar un valor distinto al que la empresa ya tiene registrado ante
-  // la DIAN. Si no hay guion, se omite el atributo (no es obligatorio en
-  // el esquema).
-  const nitDV = (p.company.nit ?? '').includes('-')
-    ? (p.company.nit ?? '').split('-').pop()!.replace(/[^0-9]/g, '')
-    : ''
-
   // sts:DianExtensions -- ver comentario de cabecera del archivo. Solo
   // InvoiceControl es condicional (requiere los 6 campos de la Resolución
   // DIAN completos); el resto siempre va, porque solo depende de datos que
@@ -599,7 +602,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
     <cbc:AdditionalAccountID>${LEGAL_ORG_TYPE_TO_ADDITIONAL_ACCOUNT_ID[p.company.legal_organization_type ?? 'natural'] ?? '2'}</cbc:AdditionalAccountID>
     <cac:Party>
       <cac:PartyIdentification>
-        <cbc:ID schemeID="31" schemeName="NIT">${nitOFE}</cbc:ID>
+        <cbc:ID schemeID="${nitDV}" schemeName="31">${nitOFE}</cbc:ID>
       </cac:PartyIdentification>
       <cac:PartyName><cbc:Name>${esc(p.company.name)}</cbc:Name></cac:PartyName>
       ${p.company.ciiu_code ? `<cbc:IndustryClassificationCode>${esc(p.company.ciiu_code)}</cbc:IndustryClassificationCode>` : ''}
@@ -614,7 +617,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
       </cac:PhysicalLocation>
       <cac:PartyTaxScheme>
         <cbc:RegistrationName>${esc(p.company.legal_name ?? p.company.name)}</cbc:RegistrationName>
-        <cbc:CompanyID schemeID="31" schemeName="NIT">${nitOFE}</cbc:CompanyID>
+        <cbc:CompanyID schemeID="${nitDV}" schemeName="31">${nitOFE}</cbc:CompanyID>
         <cbc:TaxLevelCode>${FISCAL_REGIME_TO_TAX_LEVEL_CODE[p.company.fiscal_regime ?? 'iva'] ?? 'O-48'}</cbc:TaxLevelCode>
         <cac:RegistrationAddress>
           <cbc:CityName>${esc(p.company.city)}</cbc:CityName>
@@ -626,7 +629,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
       </cac:PartyTaxScheme>
       <cac:PartyLegalEntity>
         <cbc:RegistrationName>${esc(p.company.legal_name ?? p.company.name)}</cbc:RegistrationName>
-        <cbc:CompanyID schemeID="31" schemeName="NIT">${nitOFE}</cbc:CompanyID>
+        <cbc:CompanyID schemeID="${nitDV}" schemeName="31">${nitOFE}</cbc:CompanyID>
       </cac:PartyLegalEntity>
       ${p.company.phone ? `<cac:Contact><cbc:Telephone>${esc(p.company.phone)}</cbc:Telephone>${p.company.email ? `<cbc:ElectronicMail>${esc(p.company.email)}</cbc:ElectronicMail>` : ''}</cac:Contact>` : ''}
     </cac:Party>
@@ -637,12 +640,12 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
     <cbc:AdditionalAccountID>${customerAdditionalAccountId}</cbc:AdditionalAccountID>
     <cac:Party>
       <cac:PartyIdentification>
-        <cbc:ID schemeID="${docType.code}" schemeName="${docType.name}">${numAdq}</cbc:ID>
+        <cbc:ID schemeName="${docType.code}">${numAdq}</cbc:ID>
       </cac:PartyIdentification>
       <cac:PartyName><cbc:Name>${esc(p.customer.name)}</cbc:Name></cac:PartyName>
       <cac:PartyTaxScheme>
         <cbc:RegistrationName>${esc(p.customer.name)}</cbc:RegistrationName>
-        <cbc:CompanyID schemeID="${docType.code}" schemeName="${docType.name}">${numAdq}</cbc:CompanyID>
+        <cbc:CompanyID schemeName="${docType.code}">${numAdq}</cbc:CompanyID>
         <cac:TaxScheme><cbc:ID>01</cbc:ID><cbc:Name>IVA</cbc:Name></cac:TaxScheme>
       </cac:PartyTaxScheme>
       <cac:PartyLegalEntity>
