@@ -137,7 +137,7 @@ export async function POST(req: NextRequest) {
       docKind, idNumber: nitOFE, year, xmlSeq, zipSeq,
     })
 
-    let sendResult: { ok: boolean; result?: UploadDocumentResponse | DianResponse; fault?: { code: string | null; reason: string | null } }
+    let sendResult: { ok: boolean; result?: UploadDocumentResponse | DianResponse; fault?: { code: string | null; reason: string | null }; rawResponseXml: string }
 
     if (isHabilitacion) {
       if (!company.fe_test_set_id) {
