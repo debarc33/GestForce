@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireCompanyMember } from '@/lib/auth/require-company-member'
 import { decryptCertPassword } from '@/lib/fe/certificate'
-import { sendTestSetAsync, sendBillSync, getStatus, type DianResponse, type UploadDocumentResponse } from '@/lib/fe/dian-client'
+import { sendTestSetAsync, sendBillSync, getStatusZip, type DianResponse, type UploadDocumentResponse } from '@/lib/fe/dian-client'
 import { buildDianFileNames, DIAN_SEQ_TYPE, type DianDocKind } from '@/lib/fe/dian-filename'
 
 type AdminClient = ReturnType<typeof createAdminClient>
@@ -85,7 +85,16 @@ export async function POST(req: NextRequest) {
       if (!doc.fe_track_id) {
         return NextResponse.json({ error: 'Este documento no tiene un envío asíncrono pendiente de consultar.' }, { status: 400 })
       }
-      const statusResult = await getStatus({
+      // Hallazgo 16 dic 2026 (Anexo Tecnico 7.9.1, pagina 329, dos veces): el
+      // TrackId que devuelve SendTestSetAsync es del ZIP, no de un
+      // documento individual -- "con este TrackId se debe consumir el
+      // metodo GetStatusZip". Se estaba llamando a GetStatus (el metodo
+      // para un TrackId/CUFE de UN documento, que nunca es este ZipKey),
+      // por eso SIEMPRE devolvia "TrackId no existe" sin importar que tan
+      // bien formado estuviera el envio -- 7 correcciones de contenido
+      // distintas no cambiaron en nada la respuesta, lo cual tiene
+      // sentido si el metodo consultado era el equivocado desde el inicio.
+      const statusResult = await getStatusZip({
         apiUrl: company.fe_api_url, pfxBuffer, pfxPassword, trackId: doc.fe_track_id,
       })
       const { status, responseJson } = interpretStatusResult(statusResult)
@@ -206,12 +215,20 @@ function interpretSendResult(
 const TRACK_ID_NOT_FOUND_STATUS_CODE = '66'
 
 function interpretStatusResult(
-  r: { ok: boolean; result?: DianResponse; fault?: { code: string | null; reason: string | null }; rawResponseXml: string },
+  // GetStatusZip devuelve un arreglo (un .zip puede traer varios
+  // documentos) -- GestForce siempre manda uno solo por envio, asi que se
+  // toma el primero. Si el arreglo viene vacio, la DIAN todavia no tiene
+  // nada que mostrar para ese TrackId -- se trata igual que "pendiente".
+  r: { ok: boolean; result?: DianResponse[]; fault?: { code: string | null; reason: string | null }; rawResponseXml: string },
 ): { status: string; responseJson: unknown } {
   if (!r.ok) return { status: 'error', responseJson: { ...r.fault, rawResponseXml: r.rawResponseXml } }
-  const dianResponse = r.result as DianResponse
-  if (dianResponse.statusCode === TRACK_ID_NOT_FOUND_STATUS_CODE) {
-    return { status: 'pendiente', responseJson: { ...dianResponse, rawResponseXml: r.rawResponseXml } }
+  const results = r.result ?? []
+  if (results.length === 0) {
+    return { status: 'pendiente', responseJson: { statusDescription: 'GetStatusZip todavia no devuelve ningun documento para este TrackId.', results, rawResponseXml: r.rawResponseXml } }
   }
-  return { status: dianResponse.isValid ? 'aceptado' : 'rechazado', responseJson: { ...dianResponse, rawResponseXml: r.rawResponseXml } }
+  const dianResponse = results[0]
+  if (dianResponse.statusCode === TRACK_ID_NOT_FOUND_STATUS_CODE) {
+    return { status: 'pendiente', responseJson: { ...dianResponse, results, rawResponseXml: r.rawResponseXml } }
+  }
+  return { status: dianResponse.isValid ? 'aceptado' : 'rechazado', responseJson: { ...dianResponse, results, rawResponseXml: r.rawResponseXml } }
 }
