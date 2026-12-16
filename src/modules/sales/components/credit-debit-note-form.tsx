@@ -145,8 +145,14 @@ export function CreditDebitNoteForm({ invoice, invoiceItems, noteType, companyId
 
   const mutation = useMutation({
     mutationFn: () => {
-      if (items.length === 0) throw new Error('Agrega al menos un ítem.')
-      if (!reason)            throw new Error('Selecciona la razón de la nota.')
+      // Una línea con cantidad 0 no es un ítem válido para la DIAN
+      // (CreditedQuantity/DebitedQuantity debe ser > 0 según el Anexo
+      // Técnico) -- si el usuario dejó la cantidad en 0 para "excluir" el
+      // ítem, la excluimos aquí en vez de enviarla como una línea vacía.
+      // Lo correcto para quitar un ítem sigue siendo el botón "X".
+      const validItems = items.filter(i => i.quantity > 0)
+      if (validItems.length === 0) throw new Error('Agrega al menos un ítem con cantidad mayor a 0.')
+      if (!reason)                 throw new Error('Selecciona la razón de la nota.')
       return createCreditDebitNote({
         company_id: companyId,
         invoice_id: invoice.id,
@@ -157,7 +163,7 @@ export function CreditDebitNoteForm({ invoice, invoiceItems, noteType, companyId
         tax:        totals.tax,
         total:      totals.total,
         notes:      notes || null,
-        items:      items.map(({ product_id, product_name, sku, quantity, unit_price, discount, tax_rate, subtotal, tax, total }) => ({
+        items:      validItems.map(({ product_id, product_name, sku, quantity, unit_price, discount, tax_rate, subtotal, tax, total }) => ({
           product_id, product_name, sku, quantity, unit_price, discount, tax_rate, subtotal, tax, total,
         })),
       })
