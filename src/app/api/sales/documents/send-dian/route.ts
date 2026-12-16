@@ -147,10 +147,15 @@ export async function POST(req: NextRequest) {
 }
 
 function interpretSendResult(
-  r: { ok: boolean; result?: UploadDocumentResponse | DianResponse; fault?: { code: string | null; reason: string | null } },
+  r: { ok: boolean; result?: UploadDocumentResponse | DianResponse; fault?: { code: string | null; reason: string | null }; rawResponseXml: string },
   isHabilitacion: boolean,
 ): { status: string; responseJson: unknown } {
-  if (!r.ok) return { status: 'error', responseJson: r.fault }
+  // Hallazgo 16 dic 2026: solo se guardaba el objeto YA interpretado
+  // (parseDianResponse/parseUploadDocumentResponse), nunca el XML crudo
+  // que realmente devolvió la DIAN -- para diagnosticar el codigo 66
+  // persistente hace falta poder ver la respuesta SOAP completa, no solo
+  // los 4-5 campos que el parser decidió extraer.
+  if (!r.ok) return { status: 'error', responseJson: { ...r.fault, rawResponseXml: r.rawResponseXml } }
   if (isHabilitacion) {
     // Hallazgo de la prueba en vivo del 20 nov 2026: antes se asumía
     // "enviado" con que no hubiera Fault SOAP, pero la DIAN puede
@@ -160,10 +165,10 @@ function interpretSendResult(
     // rechazo inmediato.
     const upload = r.result as UploadDocumentResponse
     const rejected = upload.errorMessageList?.some((m) => m.success === false)
-    return { status: rejected ? 'rechazado' : 'enviado', responseJson: upload } // si no rechazó de inmediato, sigue pendiente -- falta consultar GetStatus
+    return { status: rejected ? 'rechazado' : 'enviado', responseJson: { ...upload, rawResponseXml: r.rawResponseXml } } // si no rechazó de inmediato, sigue pendiente -- falta consultar GetStatus
   }
   const dianResponse = r.result as DianResponse
-  return { status: dianResponse.isValid ? 'aceptado' : 'rechazado', responseJson: dianResponse }
+  return { status: dianResponse.isValid ? 'aceptado' : 'rechazado', responseJson: { ...dianResponse, rawResponseXml: r.rawResponseXml } }
 }
 
 // statusCode "66" ("TrackId no existe en los registros de la DIAN") significa que la
@@ -175,12 +180,12 @@ function interpretSendResult(
 const TRACK_ID_NOT_FOUND_STATUS_CODE = '66'
 
 function interpretStatusResult(
-  r: { ok: boolean; result?: DianResponse; fault?: { code: string | null; reason: string | null } },
+  r: { ok: boolean; result?: DianResponse; fault?: { code: string | null; reason: string | null }; rawResponseXml: string },
 ): { status: string; responseJson: unknown } {
-  if (!r.ok) return { status: 'error', responseJson: r.fault }
+  if (!r.ok) return { status: 'error', responseJson: { ...r.fault, rawResponseXml: r.rawResponseXml } }
   const dianResponse = r.result as DianResponse
   if (dianResponse.statusCode === TRACK_ID_NOT_FOUND_STATUS_CODE) {
-    return { status: 'pendiente', responseJson: dianResponse }
+    return { status: 'pendiente', responseJson: { ...dianResponse, rawResponseXml: r.rawResponseXml } }
   }
-  return { status: dianResponse.isValid ? 'aceptado' : 'rechazado', responseJson: dianResponse }
+  return { status: dianResponse.isValid ? 'aceptado' : 'rechazado', responseJson: { ...dianResponse, rawResponseXml: r.rawResponseXml } }
 }
