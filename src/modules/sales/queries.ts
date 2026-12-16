@@ -62,6 +62,9 @@ export type InvoiceWithCustomer = {
   fe_track_id?:    string | null
   fe_dian_status?: string | null
   fe_sent_at?:     string | null
+  // Respuesta cruda de la DIAN (SendBillSync/GetStatus), para el panel
+  // "Ver detalle tecnico DIAN" -- hallazgo 16dic2026, ver fix_fe_dian_response_column.sql
+  fe_dian_response?: Record<string, unknown> | null
 }
 
 export type ReceiptWithDetails = {
@@ -704,6 +707,8 @@ export type CreditDebitNote = {
   fe_track_id?:    string | null
   fe_dian_status?: string | null
   fe_sent_at?:     string | null
+  // Respuesta cruda de la DIAN, para "Ver detalle tecnico DIAN" -- hallazgo 16dic2026
+  fe_dian_response?: Record<string, unknown> | null
 }
 
 export type CreditDebitNoteItem = {
