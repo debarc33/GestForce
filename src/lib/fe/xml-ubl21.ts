@@ -125,6 +125,7 @@ export interface XMLInvoiceParams {
   company:   DocCompany & {
     nit: string; ciiu_code?: string | null; dian_prefix?: string | null
     legal_organization_type?: string | null  // 'juridica' | 'natural' -- cbc:AdditionalAccountID del Emisor (ver migracion 051)
+    id_doc_type?: string | null  // 'NIT' | 'CC' | 'CE' | 'PA' | 'TI' | ... -- tipo de documento del Emisor ante la DIAN (ver migracion 052)
     /** Campos de la Resolución de Facturación DIAN (Configuración → Fiscal).
      *  Si falta alguno, se omite sts:InvoiceControl entero (ver comentario
      *  de archivo) -- no se envía un bloque a medias. */
@@ -312,18 +313,26 @@ const DEBIT_REASON_TO_DISCREPANCY: Record<string, { code: string; description: s
  */
 export function generateXMLUBL21(p: XMLInvoiceParams): string {
   const nitOFE   = (p.company.nit ?? '').split('-')[0].replace(/[^0-9]/g, '')
+  // Hallazgo 16dic2026: no toda empresa esta identificada ante la DIAN por
+  // NIT -- Montoya Taller de Mecanica (Sandra), por ejemplo, esta
+  // registrada directamente con su CEDULA (su certificado digital tambien
+  // quedo emitido solo con la cedula). company.id_doc_type (migracion 052)
+  // declara el tipo real; reusa el mismo DOC_TYPE_MAP que ya se usa para
+  // el Adquiriente. @schemeName lleva el codigo numerico del tipo de
+  // documento (31=NIT, 13=CC, etc.); @schemeID (el DV) SOLO aplica cuando
+  // el tipo es NIT -- la DIAN rechaza explicitamente si @schemeID=31 y no
+  // se informa el DV (regla CAJ24a), pero un DV no tiene sentido para
+  // ningun otro tipo de documento.
+  const emisorDocType = DOC_TYPE_MAP[p.company.id_doc_type ?? 'NIT'] ?? DOC_TYPE_MAP.NIT
   // Dígito de verificación (DV) del NIT propio, si el usuario lo escribió
   // con guion en Configuración (ej. "900123456-7", el placeholder que ya
-  // usa esa pantalla). Hallazgo 16dic2026: es OBLIGATORIO como @schemeID
-  // en PartyIdentification/ID y PartyTaxScheme|PartyLegalEntity/CompanyID
-  // del Emisor cuando @schemeName="31" (identificado por NIT) -- la DIAN
-  // rechaza si falta ("No está informado el DV del NIT", regla CAJ24a).
-  // Nunca se recalcula con el algoritmo módulo 11 para no arriesgar un
-  // valor distinto al que la empresa ya tiene registrado ante la DIAN;
-  // si el usuario no escribió el guion en Configuración, este campo
-  // queda vacío y el documento seguirá siendo rechazado por esta regla
-  // hasta que lo complete.
-  const nitDV = (p.company.nit ?? '').includes('-')
+  // usa esa pantalla). Nunca se recalcula con el algoritmo módulo 11 para
+  // no arriesgar un valor distinto al que la empresa ya tiene registrado
+  // ante la DIAN; si el usuario no escribió el guion, este campo queda
+  // vacío y, siendo NIT, el documento seguirá siendo rechazado por la
+  // regla CAJ24a hasta que lo complete. Si el tipo NO es NIT, se omite
+  // siempre (sin sentido para cédula/CE/etc.).
+  const nitDV = emisorDocType.code === '31' && (p.company.nit ?? '').includes('-')
     ? (p.company.nit ?? '').split('-').pop()!.replace(/[^0-9]/g, '')
     : ''
   const numAdq   = (p.customer.doc_number ?? '222222222222').replace(/[^0-9]/g, '')
@@ -602,7 +611,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
     <cbc:AdditionalAccountID>${LEGAL_ORG_TYPE_TO_ADDITIONAL_ACCOUNT_ID[p.company.legal_organization_type ?? 'natural'] ?? '2'}</cbc:AdditionalAccountID>
     <cac:Party>
       <cac:PartyIdentification>
-        <cbc:ID schemeID="${nitDV}" schemeName="31">${nitOFE}</cbc:ID>
+        <cbc:ID ${nitDV ? `schemeID="${nitDV}" ` : ''}schemeName="${emisorDocType.code}">${nitOFE}</cbc:ID>
       </cac:PartyIdentification>
       <cac:PartyName><cbc:Name>${esc(p.company.name)}</cbc:Name></cac:PartyName>
       ${p.company.ciiu_code ? `<cbc:IndustryClassificationCode>${esc(p.company.ciiu_code)}</cbc:IndustryClassificationCode>` : ''}
@@ -617,7 +626,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
       </cac:PhysicalLocation>
       <cac:PartyTaxScheme>
         <cbc:RegistrationName>${esc(p.company.legal_name ?? p.company.name)}</cbc:RegistrationName>
-        <cbc:CompanyID schemeID="${nitDV}" schemeName="31">${nitOFE}</cbc:CompanyID>
+        <cbc:CompanyID ${nitDV ? `schemeID="${nitDV}" ` : ''}schemeName="${emisorDocType.code}">${nitOFE}</cbc:CompanyID>
         <cbc:TaxLevelCode>${FISCAL_REGIME_TO_TAX_LEVEL_CODE[p.company.fiscal_regime ?? 'iva'] ?? 'O-48'}</cbc:TaxLevelCode>
         <cac:RegistrationAddress>
           <cbc:CityName>${esc(p.company.city)}</cbc:CityName>
@@ -629,7 +638,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
       </cac:PartyTaxScheme>
       <cac:PartyLegalEntity>
         <cbc:RegistrationName>${esc(p.company.legal_name ?? p.company.name)}</cbc:RegistrationName>
-        <cbc:CompanyID schemeID="${nitDV}" schemeName="31">${nitOFE}</cbc:CompanyID>
+        <cbc:CompanyID ${nitDV ? `schemeID="${nitDV}" ` : ''}schemeName="${emisorDocType.code}">${nitOFE}</cbc:CompanyID>
       </cac:PartyLegalEntity>
       ${p.company.phone ? `<cac:Contact><cbc:Telephone>${esc(p.company.phone)}</cbc:Telephone>${p.company.email ? `<cbc:ElectronicMail>${esc(p.company.email)}</cbc:ElectronicMail>` : ''}</cac:Contact>` : ''}
     </cac:Party>

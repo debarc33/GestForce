@@ -9,6 +9,7 @@ import {
   Upload, Image as ImageIcon, Star, CreditCard,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { DOC_TYPES } from '@/modules/customers/schemas'
 import {
   usePaymentMethods, createPaymentMethod, updatePaymentMethod, deletePaymentMethod,
   type PaymentMethod,
@@ -196,6 +197,7 @@ export default function SettingsPage() {
         email:                company.email                ?? '',
         fiscal_regime:        company.fiscal_regime        ?? 'iva',
         legal_organization_type: company.legal_organization_type ?? 'natural',
+        id_doc_type:          company.id_doc_type          ?? 'NIT',
         ciiu_code:            company.ciiu_code            ?? '',
         dian_resolution:      company.dian_resolution      ?? '',
         dian_resolution_date: company.dian_resolution_date ?? '',
@@ -514,6 +516,22 @@ export default function SettingsPage() {
               <div><label className={lbl}>NIT</label>
                 <input value={companyForm.nit ?? ''} onChange={cf('nit')} className={fieldCls} placeholder="900123456-7" /></div>
             </div>
+            <div>
+              <label className={lbl}>
+                Tipo de documento del Emisor
+                <span className="text-muted-foreground font-normal ml-1">(como figura ante la DIAN)</span>
+              </label>
+              <select value={companyForm.id_doc_type ?? 'NIT'} onChange={cf('id_doc_type')} className={fieldCls}>
+                {DOC_TYPES.map(dt => (
+                  <option key={dt.value} value={dt.value}>{dt.value} — {dt.label}</option>
+                ))}
+              </select>
+              {companyForm.id_doc_type !== 'NIT' && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  Este tipo de documento no usa dígito de verificación -- el campo NIT de arriba debe tener solo el número, sin guion.
+                </p>
+              )}
+            </div>
             <div><label className={lbl}>Razón social</label>
               <input value={companyForm.legal_name ?? ''} onChange={cf('legal_name')} className={fieldCls} placeholder="Mi Empresa S.A.S." /></div>
             <div><label className={lbl}>Dirección</label>
@@ -574,6 +592,7 @@ export default function SettingsPage() {
                       <p className="text-xs text-muted-foreground">{company.legal_name}</p>
                     )}
                     {company.nit && <p className="text-xs text-muted-foreground mt-0.5">NIT: <span className="font-mono">{company.nit}</span></p>}
+                    {company.id_doc_type && company.id_doc_type !== 'NIT' && <p className="text-xs text-muted-foreground mt-0.5">Tipo doc.: <span className="font-mono">{company.id_doc_type}</span></p>}
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm border-t border-[var(--glass-border)]/50 pt-3">

@@ -15,6 +15,7 @@ export type CompanyProfile = {
   email:            string | null
   fiscal_regime:    string
   legal_organization_type: string   // 'juridica' | 'natural' -- cbc:AdditionalAccountID del Emisor (ver migracion 051)
+  id_doc_type:      string   // 'NIT' | 'CC' | 'CE' | 'PA' | 'TI' | ... -- tipo de documento del Emisor ante la DIAN (ver migracion 052)
   logo_url:         string | null
   ciiu_code:        string | null   // Código Actividad Económica CIIU
   // ── Personalización de documentos ────────────────────────────────
@@ -158,7 +159,7 @@ export function useCompany(companyId?: string | null) {
         .from('companies')
         .select(`
           id, name, nit, legal_name, address, city, department, phone, email,
-          fiscal_regime, legal_organization_type, logo_url, ciiu_code,
+          fiscal_regime, legal_organization_type, id_doc_type, logo_url, ciiu_code,
           invoice_footer, quote_terms,
           print_paper_size, print_show_logo, print_auto_dian_footer, print_legal_lines,
           dian_resolution, dian_resolution_date, dian_prefix, dian_from_number,
@@ -237,6 +238,7 @@ export async function updateCompany(id: string, data: CompanyProfileUpdate) {
       email:                data.email                ?? null,
       fiscal_regime:        data.fiscal_regime        ?? 'iva',
       legal_organization_type: data.legal_organization_type ?? 'natural',
+      id_doc_type:          data.id_doc_type          ?? 'NIT',
       ciiu_code:            data.ciiu_code            ?? null,
       dian_resolution:      data.dian_resolution      ?? null,
       dian_resolution_date: data.dian_resolution_date ?? null,
