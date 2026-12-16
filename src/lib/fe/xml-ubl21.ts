@@ -555,7 +555,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
           <cbc:IdentificationCode>CO</cbc:IdentificationCode>
         </sts:InvoiceSource>
         <sts:SoftwareProvider>
-          <sts:ProviderID schemeAgencyID="195"${nitDV ? ` schemeID="${nitDV}"` : ''} schemeName="31">${nitOFE}</sts:ProviderID>
+          <sts:ProviderID schemeAgencyID="195"${nitDV ? ` schemeID="${nitDV}"` : ''} schemeName="${emisorDocType.code}">${nitOFE}</sts:ProviderID>
           <sts:SoftwareID schemeAgencyID="195">${esc(p.softwareId)}</sts:SoftwareID>
         </sts:SoftwareProvider>
         <sts:SoftwareSecurityCode schemeAgencyID="195">${p.softwareSecurityCode}</sts:SoftwareSecurityCode>
