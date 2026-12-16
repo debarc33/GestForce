@@ -162,11 +162,20 @@ async function handleInvoice(admin: AdminClient, invoiceId: string) {
   // antes -- queda del lado seguro.
   const tipAmb: '1' | '2' = company.fe_test_mode === false ? '1' : '2'
 
-  // ICA real (hallazgo Sección 4.4 del informe -- antes siempre '0.00').
-  // company.ica_rate es una fracción (ej. 0.00414 = 0.414%), igual que
-  // tax_rate de IVA (ver comentario en src/modules/company/queries.ts).
-  const icaRate   = Number(company.ica_rate ?? 0)
-  const icaAmount = icaRate > 0 ? Number(invoice.subtotal) * icaRate : 0
+  // Hallazgo 16 dic 2026 (FAD06, Anexo numeral 11.2 pag. 655-657): revierte
+  // el cambio de "Sección 4.4 del informe" que metía aquí el ICA "real" de
+  // company.ica_rate -- un campo con DEFAULT 0.00414 (0.414%) para TODA
+  // empresa que nunca hubiera tocado ese campo en Configuración, es decir,
+  // encendido sin que nadie lo pidiera. El Anexo es explícito: "Si No está
+  // referenciado el impuesto... este valor se representa con 0.00" -- y
+  // esta factura NUNCA declara ICA en ningún cac:TaxTotal/TaxSubtotal del
+  // XML (ver xml-ubl21.ts: el único TaxTotal del documento es el de IVA).
+  // Por eso el CUFE quedaba con un ValImp3 que la DIAN jamás podía
+  // reproducir al recalcularlo desde el documento real -- un impuesto que
+  // "existe" en el hash pero no existe en el XML. Mientras no exista un
+  // TaxTotal de ICA real en el XML (funcionalidad futura), este valor debe
+  // ser 0.00 para que CUFE, QR y XML concuerden entre sí.
+  const icaAmount = 0
 
   const nitOFE = (company.nit ?? '').split('-')[0].replace(/[^0-9]/g, '')
   const numAdq = (customer?.doc_number ?? '222222222222').replace(/[^0-9]/g, '')
@@ -337,8 +346,10 @@ async function handleNote(admin: AdminClient, noteId: string) {
 
   const tipAmb: '1' | '2' = company.fe_test_mode === false ? '1' : '2'
 
-  const icaRate   = Number(company.ica_rate ?? 0)
-  const icaAmount = icaRate > 0 ? Number(note.subtotal) * icaRate : 0
+  // Hallazgo 16 dic 2026 (FAD06) -- ver comentario en handleInvoice() más
+  // arriba en este mismo archivo: el ICA nunca se declara en el XML, así
+  // que el CUDE debe tratarlo como "no referenciado" = 0.00.
+  const icaAmount = 0
 
   const nitOFE = (company.nit ?? '').split('-')[0].replace(/[^0-9]/g, '')
   const numAdq = (customer?.doc_number ?? '222222222222').replace(/[^0-9]/g, '')

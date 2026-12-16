@@ -173,8 +173,10 @@ export function DocumentViewer({ open, onClose, doc, autoPrint }: Props) {
     const testMode  = doc.fe_test_mode !== false
     const nitFac    = (doc.company?.nit ?? '').replace(/[^0-9]/g, '')
     const docAdq    = (doc.customer?.doc_number ?? '222222222222').replace(/[^0-9]/g, '')
-    const icaRate   = Number(doc.company?.ica_rate ?? 0)
-    const valOtroIm = icaRate > 0 ? doc.subtotal * icaRate : 0
+    // Hallazgo 16 dic 2026 (FAD06, ver src/app/api/sales/documents/xml/route.ts):
+    // el QR debe declarar el mismo ValImp3 que el CUFE/CUDE -- el ICA nunca
+    // se declara en el XML, así que aquí también es 0.00.
+    const valOtroIm = 0
     const horFac    = doc.fe_generated_at ? isoToColombiaTime(doc.fe_generated_at) : '00:00:00-05:00'
     const numLabel  = doc.type === 'credit_note' ? 'NumCr' : doc.type === 'debit_note' ? 'NumDb' : 'NumFac'
     const codeLabel = isNote ? 'CUDE' : 'CUFE'
