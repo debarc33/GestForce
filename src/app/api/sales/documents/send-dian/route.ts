@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { requireCompanyMember } from '@/lib/auth/require-company-member'
 import { decryptCertPassword } from '@/lib/fe/certificate'
 import { sendTestSetAsync, sendBillSync, getStatus, type DianResponse, type UploadDocumentResponse } from '@/lib/fe/dian-client'
+import { buildDianFileNames, DIAN_SEQ_TYPE, type DianDocKind } from '@/lib/fe/dian-filename'
 
 type AdminClient = ReturnType<typeof createAdminClient>
 
@@ -105,11 +106,36 @@ export async function POST(req: NextRequest) {
     }
 
     const nitOFE = (company.nit ?? '').split('-')[0].replace(/[^0-9]/g, '')
-    const docNumber = (noteId ? doc.note_number : doc.invoice_number) ?? docId
-    // Convención de nombre de archivo: best-effort (NIT + número de
-    // documento) -- no se pudo confirmar contra el Anexo Técnico oficial
-    // el formato exacto que exige la DIAN para este nombre.
-    const fileName = `${nitOFE}${String(docNumber).replace(/[^0-9A-Za-z-]/g, '')}.xml`
+
+    // Hallazgo 16 dic 2026: el nombre de archivo exigido por el Anexo
+    // Técnico (6.5.7/6.5.8) no tiene nada que ver con el número de
+    // factura/NC/ND visible para el cliente -- lleva su PROPIO
+    // consecutivo anual por tipo de documento (fv/nc/nd) más uno
+    // independiente para el paquete .zip (ver dian-filename.ts). Se
+    // piden ambos consecutivos de forma atómica con la función de BD
+    // dian_next_file_sequence (migración 053) justo antes de enviar, para
+    // no gastar un consecutivo si el envío nunca llega a dispararse.
+    const docKind: DianDocKind = noteId ? (doc.type === 'credit' ? 'credit' : 'debit') : 'invoice'
+    const year = new Date().getFullYear()
+
+    const { data: xmlSeq, error: xmlSeqError } = await admin.rpc('dian_next_file_sequence', {
+      p_company_id: doc.company_id, p_doc_type: DIAN_SEQ_TYPE[docKind], p_year: year,
+    })
+    if (xmlSeqError || xmlSeq == null) {
+      console.error('Error generando consecutivo de archivo DIAN:', xmlSeqError)
+      return NextResponse.json({ error: 'No se pudo generar el consecutivo del nombre de archivo que exige la DIAN.' }, { status: 500 })
+    }
+    const { data: zipSeq, error: zipSeqError } = await admin.rpc('dian_next_file_sequence', {
+      p_company_id: doc.company_id, p_doc_type: 'z', p_year: year,
+    })
+    if (zipSeqError || zipSeq == null) {
+      console.error('Error generando consecutivo de .zip DIAN:', zipSeqError)
+      return NextResponse.json({ error: 'No se pudo generar el consecutivo del nombre del .zip que exige la DIAN.' }, { status: 500 })
+    }
+
+    const { xmlFileName, zipFileName } = buildDianFileNames({
+      docKind, idNumber: nitOFE, year, xmlSeq, zipSeq,
+    })
 
     let sendResult: { ok: boolean; result?: UploadDocumentResponse | DianResponse; fault?: { code: string | null; reason: string | null } }
 
@@ -119,12 +145,12 @@ export async function POST(req: NextRequest) {
       }
       sendResult = await sendTestSetAsync({
         apiUrl: company.fe_api_url, pfxBuffer, pfxPassword,
-        fileName, signedXml: doc.xml_ubl, testSetId: company.fe_test_set_id,
+        xmlFileName, zipFileName, signedXml: doc.xml_ubl, testSetId: company.fe_test_set_id,
       })
     } else {
       sendResult = await sendBillSync({
         apiUrl: company.fe_api_url, pfxBuffer, pfxPassword,
-        fileName, signedXml: doc.xml_ubl,
+        xmlFileName, zipFileName, signedXml: doc.xml_ubl,
       })
     }
 

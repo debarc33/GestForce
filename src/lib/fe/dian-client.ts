@@ -227,29 +227,42 @@ async function callDianOperation<T>(params: {
 }
 
 /**
- * El campo `fileName` del contrato es el nombre del ARCHIVO COMPRIMIDO
- * que se sube (debe terminar en .zip) -- el XML real va adentro del zip
- * con su propio nombre terminado en .xml (ver zip.ts). Antes de este fix
- * se usaba el mismo nombre (.xml) para los dos, y la DIAN rechazaba el
- * envío con "MIMEType del archivo inválido (text/xml)" -- hallazgo de la
- * prueba en vivo del 20 nov 2026, primer envío real contra el ambiente de
- * Habilitación de la clienta.
+ * Hallazgo 16 dic 2026: el nombre del .xml (adentro del zip) y el nombre
+ * del .zip (el que se manda en el campo `fileName` del contrato SOAP) ya
+ * NO se derivan uno del otro cambiando la extensión -- el Anexo Técnico
+ * (numerales 6.5.7 y 6.5.8, páginas 302-304) exige que sean dos cadenas
+ * con estructura DISTINTA y consecutivos INDEPENDIENTES:
+ *
+ *   XML: fv|nc|nd + NIT/cédula sin DV (10 díg., ceros a la izq.) +
+ *        código PT (3 díg., "000" para Software Propio) + año (2 díg.) +
+ *        consecutivo del TIPO de documento (8 díg. HEX, reinicia cada
+ *        1 de enero) -- p. ej. "fv004036209400026000000A3.xml"
+ *   ZIP: z + los mismos NIT+PT+año + consecutivo PROPIO del paquete zip
+ *        (8 díg. HEX, independiente del consecutivo del xml) -- p. ej.
+ *        "z0040362094000260000001A.zip"
+ *
+ * Antes de este fix se mandaba algo como "40362094SETP990000001.xml" --
+ * el NIT/cédula seguido directo del número de factura visible para el
+ * cliente, que no respeta el patrón en nada (longitud, prefijo, código
+ * PT, año, consecutivo). Candidato fuerte para el código 66 persistente:
+ * si la DIAN valida/indexa en parte a partir de este nombre, un nombre
+ * que no calza con el patrón explicaría que el sobre "se reciba" (ZipKey
+ * sin error inmediato) pero nunca quede indexado para GetStatus.
+ *
+ * `buildDianFileNames()` (src/lib/fe/dian-filename.ts) arma ambas cadenas
+ * ya completas -- aquí solo se usan tal cual, una para el nombre interno
+ * del .xml dentro del zip y la otra para el campo `fileName` del sobre.
  */
-function toZipFileName(xmlFileName: string): string {
-  return xmlFileName.replace(/\.xml$/i, '.zip')
-}
-
-/** Habilitación: envía una factura del set de pruebas. Asíncrono -- usar el `zipKey` devuelto con getStatus/getStatusZip. */
 export async function sendTestSetAsync(params: {
   apiUrl: string; pfxBuffer: Buffer; pfxPassword: string
-  fileName: string; signedXml: string; testSetId: string; dryRun?: boolean
+  xmlFileName: string; zipFileName: string; signedXml: string; testSetId: string; dryRun?: boolean
 }) {
   return callDianOperation<UploadDocumentResponse>({
     apiUrl: params.apiUrl,
     operation: 'SendTestSetAsync',
     fields: {
-      fileName: toZipFileName(params.fileName),
-      contentFile: zipXmlToBase64(params.fileName, params.signedXml),
+      fileName: params.zipFileName,
+      contentFile: zipXmlToBase64(params.xmlFileName, params.signedXml),
       testSetId: params.testSetId,
     },
     pfxBuffer: params.pfxBuffer,
@@ -263,14 +276,14 @@ export async function sendTestSetAsync(params: {
 /** Producción: envía una factura real. Síncrono -- el resultado llega en la misma respuesta. */
 export async function sendBillSync(params: {
   apiUrl: string; pfxBuffer: Buffer; pfxPassword: string
-  fileName: string; signedXml: string; dryRun?: boolean
+  xmlFileName: string; zipFileName: string; signedXml: string; dryRun?: boolean
 }) {
   return callDianOperation<DianResponse>({
     apiUrl: params.apiUrl,
     operation: 'SendBillSync',
     fields: {
-      fileName: toZipFileName(params.fileName),
-      contentFile: zipXmlToBase64(params.fileName, params.signedXml),
+      fileName: params.zipFileName,
+      contentFile: zipXmlToBase64(params.xmlFileName, params.signedXml),
     },
     pfxBuffer: params.pfxBuffer,
     pfxPassword: params.pfxPassword,
