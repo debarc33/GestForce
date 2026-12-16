@@ -92,6 +92,29 @@ function resolveDaneCodes(department: string | null | undefined, city: string | 
 const DIAN_NIT    = '800197268'
 const DIAN_NIT_DV = '4'
 
+/**
+ * Calcula el Digito de Verificacion (DV) de un NIT colombiano con el
+ * algoritmo modulo 11 oficial (pesos 3,7,13,17,19,23,29,37,41,43,47,53,
+ * 59,67,71 de derecha a izquierda). Se usa EXCLUSIVAMENTE para
+ * sts:SoftwareProvider/sts:ProviderID: el Anexo Tecnico exige ahi, de
+ * forma literal (reglas FAB22b/FAB23), @schemeName="31" (NIT) y su DV
+ * bien calculado -- sin importar si la empresa esta identificada ante la
+ * DIAN por cedula en el resto del XML (company.id_doc_type). Confirmado
+ * manualmente por Deisy contra el portal DIAN para la cedula 40362094
+ * ("el digito de verificacion de ella es -0"), que coincide exactamente
+ * con el resultado de este calculo (DV=0).
+ */
+function calculateNitDV(nit: string): string {
+  const digits  = nit.replace(/[^0-9]/g, '')
+  const weights = [3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71]
+  let sum = 0
+  for (let i = 0; i < digits.length; i++) {
+    sum += Number(digits[digits.length - 1 - i]) * (weights[i] ?? 0)
+  }
+  const mod = sum % 11
+  return String(mod > 1 ? 11 - mod : mod)
+}
+
 export interface XMLInvoiceParams {
   invoiceNumber: string
   /** CUFE (facturas) o CUDE (notas crédito/débito) ya calculado. El nombre
@@ -552,15 +575,15 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
   const dianExtensions = `
       <sts:DianExtensions>${invoiceControl}
         <sts:InvoiceSource>
-          <cbc:IdentificationCode>CO</cbc:IdentificationCode>
+          <cbc:IdentificationCode listAgencyID="6" listAgencyName="United Nations Economic Commission for Europe" listSchemeURI="urn:oasis:names:specification:ubl:codelist:gc:CountryIdentificationCode-2.1">CO</cbc:IdentificationCode>
         </sts:InvoiceSource>
         <sts:SoftwareProvider>
-          <sts:ProviderID schemeAgencyID="195"${nitDV ? ` schemeID="${nitDV}"` : ''} schemeName="${emisorDocType.code}">${nitOFE}</sts:ProviderID>
-          <sts:SoftwareID schemeAgencyID="195">${esc(p.softwareId)}</sts:SoftwareID>
+          <sts:ProviderID schemeAgencyID="195" schemeAgencyName="CO, DIAN (Dirección de Impuestos y Aduanas Nacionales)" schemeID="${calculateNitDV(nitOFE)}" schemeName="31">${nitOFE}</sts:ProviderID>
+          <sts:SoftwareID schemeAgencyID="195" schemeAgencyName="CO, DIAN (Dirección de Impuestos y Aduanas Nacionales)">${esc(p.softwareId)}</sts:SoftwareID>
         </sts:SoftwareProvider>
-        <sts:SoftwareSecurityCode schemeAgencyID="195">${p.softwareSecurityCode}</sts:SoftwareSecurityCode>
+        <sts:SoftwareSecurityCode schemeAgencyID="195" schemeAgencyName="CO, DIAN (Dirección de Impuestos y Aduanas Nacionales)">${p.softwareSecurityCode}</sts:SoftwareSecurityCode>
         <sts:AuthorizationProvider>
-          <sts:AuthorizationProviderID schemeAgencyID="195" schemeID="${DIAN_NIT_DV}" schemeName="31">${DIAN_NIT}</sts:AuthorizationProviderID>
+          <sts:AuthorizationProviderID schemeAgencyID="195" schemeAgencyName="CO, DIAN (Dirección de Impuestos y Aduanas Nacionales)" schemeID="${DIAN_NIT_DV}" schemeName="31">${DIAN_NIT}</sts:AuthorizationProviderID>
         </sts:AuthorizationProvider>
         <sts:QRCode>${esc(buildVerificationUrl(p.cufe, p.tipAmb === '2'))}</sts:QRCode>
       </sts:DianExtensions>`
@@ -610,40 +633,47 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
   <cac:AccountingSupplierParty>
     <cbc:AdditionalAccountID>${LEGAL_ORG_TYPE_TO_ADDITIONAL_ACCOUNT_ID[p.company.legal_organization_type ?? 'natural'] ?? '2'}</cbc:AdditionalAccountID>
     <cac:Party>
+      ${p.company.ciiu_code ? `<cbc:IndustryClassificationCode>${esc(p.company.ciiu_code)}</cbc:IndustryClassificationCode>` : ''}
       <cac:PartyIdentification>
         <cbc:ID ${nitDV ? `schemeID="${nitDV}" ` : ''}schemeName="${emisorDocType.code}">${nitOFE}</cbc:ID>
       </cac:PartyIdentification>
       <cac:PartyName><cbc:Name>${esc(p.company.name)}</cbc:Name></cac:PartyName>
-      ${p.company.ciiu_code ? `<cbc:IndustryClassificationCode>${esc(p.company.ciiu_code)}</cbc:IndustryClassificationCode>` : ''}
       <cac:PhysicalLocation>
         <cac:Address>
           ${emisorDane.cityCode ? `<cbc:ID>${emisorDane.cityCode}</cbc:ID>` : ''}
           <cbc:CityName>${esc(p.company.city)}</cbc:CityName>
+          ${p.company.postal_code ? `<cbc:PostalZone>${esc(p.company.postal_code)}</cbc:PostalZone>` : ''}
           <cbc:CountrySubentity>${esc(p.company.department)}</cbc:CountrySubentity>
           ${emisorDane.departmentCode ? `<cbc:CountrySubentityCode>${emisorDane.departmentCode}</cbc:CountrySubentityCode>` : ''}
-          ${p.company.postal_code ? `<cbc:PostalZone>${esc(p.company.postal_code)}</cbc:PostalZone>` : ''}
           ${p.company.address ? `<cac:AddressLine><cbc:Line>${esc(p.company.address)}</cbc:Line></cac:AddressLine>` : ''}
-          <cac:Country><cbc:IdentificationCode>CO</cbc:IdentificationCode></cac:Country>
+          <cac:Country>
+            <cbc:IdentificationCode>CO</cbc:IdentificationCode>
+            <cbc:Name languageID="es">Colombia</cbc:Name>
+          </cac:Country>
         </cac:Address>
       </cac:PhysicalLocation>
       <cac:PartyTaxScheme>
         <cbc:RegistrationName>${esc(p.company.legal_name ?? p.company.name)}</cbc:RegistrationName>
-        <cbc:CompanyID ${nitDV ? `schemeID="${nitDV}" ` : ''}schemeName="${emisorDocType.code}">${nitOFE}</cbc:CompanyID>
+        <cbc:CompanyID ${nitDV ? `schemeID="${nitDV}" ` : ''} schemeAgencyID="195" schemeAgencyName="CO, DIAN (Dirección de Impuestos y Aduanas Nacionales)" schemeName="${emisorDocType.code}">${nitOFE}</cbc:CompanyID>
         <cbc:TaxLevelCode>${FISCAL_REGIME_TO_TAX_LEVEL_CODE[p.company.fiscal_regime ?? 'iva'] ?? 'O-48'}</cbc:TaxLevelCode>
         <cac:RegistrationAddress>
           ${emisorDane.cityCode ? `<cbc:ID>${emisorDane.cityCode}</cbc:ID>` : ''}
           <cbc:CityName>${esc(p.company.city)}</cbc:CityName>
+          ${p.company.postal_code ? `<cbc:PostalZone>${esc(p.company.postal_code)}</cbc:PostalZone>` : ''}
           <cbc:CountrySubentity>${esc(p.company.department)}</cbc:CountrySubentity>
           ${emisorDane.departmentCode ? `<cbc:CountrySubentityCode>${emisorDane.departmentCode}</cbc:CountrySubentityCode>` : ''}
-          ${p.company.postal_code ? `<cbc:PostalZone>${esc(p.company.postal_code)}</cbc:PostalZone>` : ''}
           ${p.company.address ? `<cac:AddressLine><cbc:Line>${esc(p.company.address)}</cbc:Line></cac:AddressLine>` : ''}
-          <cac:Country><cbc:IdentificationCode>CO</cbc:IdentificationCode></cac:Country>
+          <cac:Country>
+            <cbc:IdentificationCode>CO</cbc:IdentificationCode>
+            <cbc:Name languageID="es">Colombia</cbc:Name>
+          </cac:Country>
         </cac:RegistrationAddress>
         <cac:TaxScheme><cbc:ID>01</cbc:ID><cbc:Name>IVA</cbc:Name></cac:TaxScheme>
       </cac:PartyTaxScheme>
       <cac:PartyLegalEntity>
         <cbc:RegistrationName>${esc(p.company.legal_name ?? p.company.name)}</cbc:RegistrationName>
-        <cbc:CompanyID ${nitDV ? `schemeID="${nitDV}" ` : ''}schemeName="${emisorDocType.code}">${nitOFE}</cbc:CompanyID>
+        <cbc:CompanyID ${nitDV ? `schemeID="${nitDV}" ` : ''} schemeAgencyID="195" schemeAgencyName="CO, DIAN (Dirección de Impuestos y Aduanas Nacionales)" schemeName="${emisorDocType.code}">${nitOFE}</cbc:CompanyID>
+        ${p.company.dian_prefix ? `<cac:CorporateRegistrationScheme><cbc:ID>${esc(p.company.dian_prefix)}</cbc:ID></cac:CorporateRegistrationScheme>` : ''}
       </cac:PartyLegalEntity>
       ${p.company.phone ? `<cac:Contact><cbc:Telephone>${esc(p.company.phone)}</cbc:Telephone>${p.company.email ? `<cbc:ElectronicMail>${esc(p.company.email)}</cbc:ElectronicMail>` : ''}</cac:Contact>` : ''}
     </cac:Party>
@@ -659,7 +689,8 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
       <cac:PartyName><cbc:Name>${esc(p.customer.name)}</cbc:Name></cac:PartyName>
       <cac:PartyTaxScheme>
         <cbc:RegistrationName>${esc(p.customer.name)}</cbc:RegistrationName>
-        <cbc:CompanyID schemeName="${docType.code}">${numAdq}</cbc:CompanyID>
+        <cbc:CompanyID schemeAgencyID="195" schemeAgencyName="CO, DIAN (Dirección de Impuestos y Aduanas Nacionales)" schemeName="${docType.code}">${numAdq}</cbc:CompanyID>
+        ${p.customer.doc_type !== 'NIT' ? `<cbc:TaxLevelCode>R-99-PN</cbc:TaxLevelCode>` : ''}
         <cac:TaxScheme><cbc:ID>01</cbc:ID><cbc:Name>IVA</cbc:Name></cac:TaxScheme>
       </cac:PartyTaxScheme>
       <cac:PartyLegalEntity>
