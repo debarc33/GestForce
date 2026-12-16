@@ -26,6 +26,7 @@ export interface DocCompany {
   nit?: string | null
   legal_name?: string | null
   address?: string | null
+  postal_code?: string | null  // Codigo postal DANE (6 digitos) -- cbc:PostalZone del Emisor (ver migracion 054, hallazgos FAJ08/FAJ28)
   city?: string | null
   department?: string | null
   phone?: string | null

@@ -621,6 +621,8 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
           <cbc:CityName>${esc(p.company.city)}</cbc:CityName>
           <cbc:CountrySubentity>${esc(p.company.department)}</cbc:CountrySubentity>
           ${emisorDane.departmentCode ? `<cbc:CountrySubentityCode>${emisorDane.departmentCode}</cbc:CountrySubentityCode>` : ''}
+          ${p.company.postal_code ? `<cbc:PostalZone>${esc(p.company.postal_code)}</cbc:PostalZone>` : ''}
+          ${p.company.address ? `<cac:AddressLine><cbc:Line>${esc(p.company.address)}</cbc:Line></cac:AddressLine>` : ''}
           <cac:Country><cbc:IdentificationCode>CO</cbc:IdentificationCode></cac:Country>
         </cac:Address>
       </cac:PhysicalLocation>
@@ -629,9 +631,12 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
         <cbc:CompanyID ${nitDV ? `schemeID="${nitDV}" ` : ''}schemeName="${emisorDocType.code}">${nitOFE}</cbc:CompanyID>
         <cbc:TaxLevelCode>${FISCAL_REGIME_TO_TAX_LEVEL_CODE[p.company.fiscal_regime ?? 'iva'] ?? 'O-48'}</cbc:TaxLevelCode>
         <cac:RegistrationAddress>
+          ${emisorDane.cityCode ? `<cbc:ID>${emisorDane.cityCode}</cbc:ID>` : ''}
           <cbc:CityName>${esc(p.company.city)}</cbc:CityName>
           <cbc:CountrySubentity>${esc(p.company.department)}</cbc:CountrySubentity>
           ${emisorDane.departmentCode ? `<cbc:CountrySubentityCode>${emisorDane.departmentCode}</cbc:CountrySubentityCode>` : ''}
+          ${p.company.postal_code ? `<cbc:PostalZone>${esc(p.company.postal_code)}</cbc:PostalZone>` : ''}
+          ${p.company.address ? `<cac:AddressLine><cbc:Line>${esc(p.company.address)}</cbc:Line></cac:AddressLine>` : ''}
           <cac:Country><cbc:IdentificationCode>CO</cbc:IdentificationCode></cac:Country>
         </cac:RegistrationAddress>
         <cac:TaxScheme><cbc:ID>01</cbc:ID><cbc:Name>IVA</cbc:Name></cac:TaxScheme>
@@ -659,6 +664,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
       </cac:PartyTaxScheme>
       <cac:PartyLegalEntity>
         <cbc:RegistrationName>${esc(p.customer.name)}</cbc:RegistrationName>
+        <cbc:CompanyID schemeAgencyID="195" schemeAgencyName="CO, DIAN (Dirección de Impuestos y Aduanas Nacionales)" schemeName="${docType.code}">${numAdq}</cbc:CompanyID>
       </cac:PartyLegalEntity>
       ${p.customer.email ? `<cac:Contact><cbc:ElectronicMail>${esc(p.customer.email)}</cbc:ElectronicMail></cac:Contact>` : ''}
     </cac:Party>

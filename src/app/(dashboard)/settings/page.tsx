@@ -191,6 +191,7 @@ export default function SettingsPage() {
         nit:                  company.nit                  ?? '',
         legal_name:           company.legal_name           ?? '',
         address:              company.address              ?? '',
+        postal_code:          company.postal_code          ?? '',
         city:                 company.city                 ?? '',
         department:           company.department           ?? '',
         phone:                company.phone                ?? '',
@@ -536,6 +537,8 @@ export default function SettingsPage() {
               <input value={companyForm.legal_name ?? ''} onChange={cf('legal_name')} className={fieldCls} placeholder="Mi Empresa S.A.S." /></div>
             <div><label className={lbl}>Dirección</label>
               <input value={companyForm.address ?? ''} onChange={cf('address')} className={fieldCls} placeholder="Calle 10 # 5-30" /></div>
+            <div><label className={lbl}>Código postal</label>
+              <input value={companyForm.postal_code ?? ''} onChange={cf('postal_code')} className={fieldCls} placeholder="050001" maxLength={6} /></div>
             <div className="grid grid-cols-2 gap-3">
               <div><label className={lbl}>Ciudad</label>
                 <input value={companyForm.city ?? ''} onChange={cf('city')} className={fieldCls} placeholder="Medellín" /></div>
@@ -597,6 +600,7 @@ export default function SettingsPage() {
                 </div>
                 <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm border-t border-[var(--glass-border)]/50 pt-3">
                   {company.address && (<div><p className="text-xs text-muted-foreground">Dirección</p><p className="text-foreground">{company.address}</p></div>)}
+                  {company.postal_code && (<div><p className="text-xs text-muted-foreground">Código postal</p><p className="text-foreground font-mono">{company.postal_code}</p></div>)}
                   {(company.city || company.department) && (<div><p className="text-xs text-muted-foreground">Ciudad</p><p className="text-foreground">{[company.city, company.department].filter(Boolean).join(', ')}</p></div>)}
                   {company.phone && (<div><p className="text-xs text-muted-foreground">Teléfono</p><p className="text-foreground">{company.phone}</p></div>)}
                   {company.email && (<div><p className="text-xs text-muted-foreground">Email</p><p className="text-foreground">{company.email}</p></div>)}

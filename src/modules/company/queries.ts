@@ -9,6 +9,7 @@ export type CompanyProfile = {
   nit:              string | null
   legal_name:       string | null
   address:          string | null
+  postal_code:      string | null   // Codigo postal DANE (6 digitos) -- cbc:PostalZone del Emisor (ver migracion 054, hallazgos FAJ08/FAJ28)
   city:             string | null
   department:       string | null
   phone:            string | null
@@ -158,7 +159,7 @@ export function useCompany(companyId?: string | null) {
       const { data, error } = await supabase
         .from('companies')
         .select(`
-          id, name, nit, legal_name, address, city, department, phone, email,
+          id, name, nit, legal_name, address, postal_code, city, department, phone, email,
           fiscal_regime, legal_organization_type, id_doc_type, logo_url, ciiu_code,
           invoice_footer, quote_terms,
           print_paper_size, print_show_logo, print_auto_dian_footer, print_legal_lines,
@@ -232,6 +233,7 @@ export async function updateCompany(id: string, data: CompanyProfileUpdate) {
       nit:                  data.nit                  ?? null,
       legal_name:           data.legal_name           ?? null,
       address:              data.address              ?? null,
+      postal_code:          data.postal_code          ?? null,
       city:                 data.city                 ?? null,
       department:           data.department           ?? null,
       phone:                data.phone                ?? null,
