@@ -250,7 +250,7 @@ export async function updateCompany(id: string, data: CompanyProfileUpdate) {
       dian_validity_from:   data.dian_validity_from   ?? null,
       dian_validity_to:     data.dian_validity_to     ?? null,
       fe_test_set_id:       data.fe_test_set_id       ?? null,
-      fe_software_id:       data.fe_software_id       ?? null,
+      fe_software_id:       data.fe_software_id?.trim()       || null,
       fe_api_url:           data.fe_api_url           ?? null,
       fe_test_mode:         data.fe_test_mode         ?? true,
       // Seguridad (Fase A, 4 nov 2026): el formulario de Configuracion ya
@@ -259,8 +259,16 @@ export async function updateCompany(id: string, data: CompanyProfileUpdate) {
       // llega vacio aqui, NO se envia la clave al update -- de lo contrario
       // cada guardado de cualquier otra seccion de Configuracion borraria
       // el PIN/llave tecnica ya guardados en la base de datos.
-      ...(data.fe_software_pin  ? { fe_software_pin:  data.fe_software_pin  } : {}),
-      ...(data.fe_technical_key ? { fe_technical_key: data.fe_technical_key } : {}),
+      // Hallazgo 16 dic 2026: FAB27b/FAD06 (huella y CUFE "mal calculados")
+      // seguian apareciendo en la DIAN incluso despues de volver a pegar
+      // estos valores desde el portal -- la pista fue que el CUFE
+      // resultante daba IDENTICO antes y despues del "cambio". Un
+      // espacio/salto de linea invisible al copiar y pegar desde el
+      // portal de la DIAN se guardaba tal cual (no habia trim en ningun
+      // lado) y rompia por completo el hash SHA384 sin que se notara a
+      // simple vista en el campo. Se recorta (trim) antes de guardar.
+      ...(data.fe_software_pin?.trim()  ? { fe_software_pin:  data.fe_software_pin.trim()  } : {}),
+      ...(data.fe_technical_key?.trim() ? { fe_technical_key: data.fe_technical_key.trim() } : {}),
       buyer_threshold:      data.buyer_threshold      ?? 212000,
       ica_rate:             data.ica_rate             ?? 0.00414,
       smlv:                 data.smlv                 ?? 1300000,
