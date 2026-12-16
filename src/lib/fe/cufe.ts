@@ -68,21 +68,30 @@ export async function calculateCUFE(params: CUFEParams): Promise<string> {
 }
 
 /**
- * Código de Seguridad del Software (SoftwareSecurityCode) -- hallazgo 26
- * nov 2026, comparando el XML de GestForce contra una factura real
- * aceptada por la DIAN: este campo iba dentro del bloque obligatorio
- * sts:DianExtensions (ver xml-ubl21.ts) y no existía en absoluto. Según el
- * Anexo Técnico DIAN "Mecanismos del Sistema Técnico de Control Fiscal...
- * CUFE, UUID, QR y Software Security Code": SHA384(IdSoftware + PIN),
- * concatenados sin separador -- a diferencia del CUFE/CUDE, NO incluye el
- * número del documento, el NIT ni la fecha: es el mismo valor para todas
- * las facturas y notas de una empresa mientras no cambien su ID de
- * Software o su Software-PIN, así que se calcula una sola vez por
- * petición (no por línea/documento).
+ * Código de Seguridad del Software (SoftwareSecurityCode).
+ *
+ * Corrección 16 dic 2026 (FAB27b "Huella no corresponde a un software
+ * autorizado para este OFE", persistente en TODOS los envios de prueba sin
+ * importar que tan correctos estuvieran el ID de Software/PIN): el
+ * hallazgo del 26 nov 2026 que dejó esta función solo como
+ * SHA384(IdSoftware+PIN) leyó mal el Anexo -- el numeral 11.8 ("Especi-
+ * ficación Técnica Del Código De Seguridad Del Software", pag. 677) es
+ * explícito: la cadena lleva TRES valores, no dos:
+ *
+ *   SoftwareSecurityCode := SHA-384(IdSoftware + Pin + NroDocumentos)
+ *
+ * donde NroDocumentos es el número (cbc:ID) del documento que se está
+ * firmando -- la factura, nota débito, nota crédito o ApplicationResponse
+ * -- el mismo valor que numFac/num en CUFE/CUDE. Al faltar ese tercer
+ * componente, GestForce calculaba SIEMPRE la misma huella para cualquier
+ * factura de una empresa (de ahí el comentario "se calcula una sola vez
+ * por petición", que ahora ya no aplica: cambia con cada documento).
  */
-export async function calculateSoftwareSecurityCode(softwareId: string, softwarePin: string): Promise<string> {
+export async function calculateSoftwareSecurityCode(
+  softwareId: string, softwarePin: string, nroDocumento: string,
+): Promise<string> {
   const encoder = new TextEncoder()
-  const data    = encoder.encode(softwareId + softwarePin)
+  const data    = encoder.encode(softwareId + softwarePin + nroDocumento)
   const hashBuf = await crypto.subtle.digest('SHA-384', data)
   const hashArr = Array.from(new Uint8Array(hashBuf))
   return hashArr.map(b => b.toString(16).padStart(2, '0')).join('')

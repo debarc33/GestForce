@@ -186,9 +186,12 @@ async function handleInvoice(admin: AdminClient, invoiceId: string) {
     valImp3: icaAmount,
   })
 
-  // Mismo valor para todas las facturas/notas de esta empresa mientras no
-  // cambien ID de Software o PIN -- ver comentario de archivo en cufe.ts.
-  const softwareSecurityCode = await calculateSoftwareSecurityCode(company.fe_software_id, company.fe_software_pin)
+  // Corrección 16 dic 2026 (ver comentario de archivo en cufe.ts, FAB27b):
+  // la huella incluye el numero del documento, no es la misma para todas
+  // las facturas/notas de la empresa.
+  const softwareSecurityCode = await calculateSoftwareSecurityCode(
+    company.fe_software_id, company.fe_software_pin, invoice.invoice_number,
+  )
 
   const xml = generateXMLUBL21({
     invoiceNumber:   invoice.invoice_number,
@@ -355,7 +358,12 @@ async function handleNote(admin: AdminClient, noteId: string) {
     valImp3: icaAmount,
   })
 
-  const softwareSecurityCode = await calculateSoftwareSecurityCode(company.fe_software_id, company.fe_software_pin)
+  // Corrección 16 dic 2026 (ver comentario de archivo en cufe.ts, FAB27b):
+  // la huella incluye el numero del documento, no es la misma para todas
+  // las facturas/notas de la empresa.
+  const softwareSecurityCode = await calculateSoftwareSecurityCode(
+    company.fe_software_id, company.fe_software_pin, note.note_number,
+  )
 
   const xml = generateXMLUBL21({
     invoiceNumber:      note.note_number,
