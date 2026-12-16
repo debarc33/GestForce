@@ -117,6 +117,11 @@ export interface XMLInvoiceParams {
   referencedInvoice?: string | null
   /** CUFE de la factura referenciada */
   referencedCUFE?:    string | null
+  /** Codigo interno de razon de la nota (reason en credit_debit_notes,
+   *  p.ej. 'return', 'discount', 'interest') -- hallazgo 16 dic 2026: se
+   *  traduce a cac:DiscrepancyResponse/cbc:ResponseCode + cbc:Description
+   *  usando CREDIT_REASON_TO_DISCREPANCY / DEBIT_REASON_TO_DISCREPANCY. */
+  reason?: string | null
   company:   DocCompany & {
     nit: string; ciiu_code?: string | null; dian_prefix?: string | null
     legal_organization_type?: string | null  // 'juridica' | 'natural' -- cbc:AdditionalAccountID del Emisor (ver migracion 051)
@@ -240,6 +245,39 @@ const UNIT_TO_DIAN_UNIT_CODE: Record<string, string> = {
 }
 
 /**
+ * Hallazgo 16 dic 2026 (revision del Anexo Tecnico, numerales CBF01-04
+ * para Nota Credito y DBF01-04 para Nota Debito, tabla "13.3.12... no, 13.2.4
+ * Concepto de Correccion para Notas credito" / "13.2.5 ... Notas debito"):
+ * cac:DiscrepancyResponse es "Obligatorio si CustomizationID = 20 (Nota
+ * Credito) / 30 (Nota Debito)" -- y GestForce enviaba CustomizationID="10"
+ * (el de Factura) para TODO documento, notas incluidas, y nunca emitia
+ * este grupo en absoluto. Dos causas de Rechazo en cada nota credito/debito
+ * jamas aceptada: CAD02/DAD02 ("CustomizationID no indica un valor valido
+ * para el tipo de operacion") + CBF03/DBF03 (ResponseCode obligatorio
+ * ausente). El codigo interno `reason` (p.ej. 'return', 'discount') nunca
+ * se traducia al codigo oficial de estas tablas -- este mapa lo hace,
+ * usando el texto EXACTO de la columna "Descripcion" oficial (la regla
+ * CBF04/DBF04 es "Rechazo: si la descripcion no corresponde al codigo").
+ */
+const CREDIT_REASON_TO_DISCREPANCY: Record<string, { code: string; description: string }> = {
+  return:           { code: '1', description: 'Devolución parcial de los bienes y/o no aceptación parcial del servicio' },
+  cancellation:      { code: '2', description: 'Anulación de factura electrónica' },
+  discount:          { code: '3', description: 'Rebaja o descuento parcial o total' },
+  price_adjustment:  { code: '4', description: 'Ajuste de precio' },
+  // La tabla oficial de Notas Credito no tiene un codigo "Otros" (a
+  // diferencia de la de Notas Debito, que si lo tiene en 4) -- se usa el
+  // codigo 3 (Rebaja o descuento) como opcion generica mas cercana.
+  other:             { code: '3', description: 'Rebaja o descuento parcial o total' },
+}
+
+const DEBIT_REASON_TO_DISCREPANCY: Record<string, { code: string; description: string }> = {
+  interest:      { code: '1', description: 'Intereses' },
+  extra_cost:    { code: '2', description: 'Gastos por cobrar' },
+  price_increase: { code: '3', description: 'Cambio del valor' },
+  other:         { code: '4', description: 'Otros' },
+}
+
+/**
  * Forma de pago (hallazgo 20 nov 2026, comparado contra Siigo): antes este
  * bloque <cac:PaymentMeans> no existia en absoluto -- la DIAN nunca recibia
  * si la venta era de contado o a credito.
@@ -311,6 +349,32 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
     : p.invoiceTypeCode === '91'
     ? 'DIAN 2.1: Nota Crédito de Factura Electrónica de Venta'
     : 'DIAN 2.1: Nota Débito de Factura Electrónica de Venta'
+  // Hallazgo 16 dic 2026: CustomizationID identifica el "tipo de operacion"
+  // del documento y es distinto por esquema (tabla de valores del numeral
+  // 0 del Anexo) -- 10=Factura de Venta nacional, 20=Nota Credito,
+  // 30=Nota Debito ("Rechazo: Si contiene un valor distinto a los
+  // definidos" / "CustomizationID debe ser igual a 20/30"). Antes se
+  // mandaba "10" fijo para los tres tipos de documento, incluidas las
+  // notas -- causa de Rechazo adicional e independiente en cada nota.
+  const customizationId = p.invoiceTypeCode === '01' ? '10'
+    : p.invoiceTypeCode === '91' ? '20' : '30'
+  // cac:DiscrepancyResponse -- "Obligatorio si CustomizationID = 20/30"
+  // (CBF01/DBF01). Grupo con 3 subelementos, todos 1..1 una vez presente
+  // el grupo: ReferenceID (identifica la seccion de la factura original a
+  // la que aplica la correccion -- "1" = el documento completo, unico
+  // valor con sentido aqui ya que la factura referenciada completa ya se
+  // identifica aparte via cac:BillingReference/DiscrepancyResponse),
+  // ResponseCode y Description (deben corresponder exactamente a la tabla
+  // oficial 13.2.4/13.2.5 -- ver CREDIT_REASON_TO_DISCREPANCY arriba).
+  const discrepancyMap = p.invoiceTypeCode === '91' ? CREDIT_REASON_TO_DISCREPANCY
+    : p.invoiceTypeCode === '92' ? DEBIT_REASON_TO_DISCREPANCY : null
+  const discrepancy = discrepancyMap ? (discrepancyMap[p.reason ?? 'other'] ?? discrepancyMap.other) : null
+  const discrepancyResponseXml = discrepancy ? `
+  <cac:DiscrepancyResponse>
+    <cbc:ReferenceID>1</cbc:ReferenceID>
+    <cbc:ResponseCode>${discrepancy.code}</cbc:ResponseCode>
+    <cbc:Description>${esc(discrepancy.description)}</cbc:Description>
+  </cac:DiscrepancyResponse>` : ''
   // El esquema UBL de CreditNote/DebitNote nombra sus líneas y su cantidad
   // distinto al de Invoice (CreditNoteLine/CreditedQuantity,
   // DebitNoteLine/DebitedQuantity) -- antes el código reusaba siempre
@@ -508,7 +572,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
   </ext:UBLExtensions>
 
   <cbc:UBLVersionID>UBL 2.1</cbc:UBLVersionID>
-  <cbc:CustomizationID>10</cbc:CustomizationID>
+  <cbc:CustomizationID>${customizationId}</cbc:CustomizationID>
   <cbc:ProfileID>${profileId}</cbc:ProfileID>
   <cbc:ProfileExecutionID>${p.tipAmb}</cbc:ProfileExecutionID>
   <cbc:ID>${esc(p.invoiceNumber)}</cbc:ID>
@@ -521,6 +585,7 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
   <cbc:LineCountNumeric>${p.items.length}</cbc:LineCountNumeric>
 
   ${p.dueDate ? `<cac:InvoicePeriod><cbc:EndDate>${p.dueDate}</cbc:EndDate></cac:InvoicePeriod>` : ''}
+  ${discrepancyResponseXml}
   ${billingReference}
 
   <!-- Identificación del software (Software ID) -->

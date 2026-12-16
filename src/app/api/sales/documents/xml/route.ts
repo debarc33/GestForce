@@ -367,6 +367,7 @@ async function handleNote(admin: AdminClient, noteId: string) {
     invoiceTypeCode:    note.type === 'credit' ? '91' : '92',
     referencedInvoice:  invoice?.invoice_number ?? null,
     referencedCUFE:     invoice?.cufe ?? null,
+    reason:             note.reason ?? null,
     company: {
       name:       company.name,
       nit:        company.nit ?? '',
