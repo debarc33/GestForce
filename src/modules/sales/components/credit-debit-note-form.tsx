@@ -326,7 +326,7 @@ export function CreditDebitNoteForm({ invoice, invoiceItems, noteType, companyId
                           <option value={0.19}>19%</option>
                         </select>
                       </td>
-                      <td className="px-3 py-2 text-right text-xs font-semibold text-zinc-900">{fmt(item.total)}</td>
+                      <td className="px-3 py-2 text-right text-xs font-semibold text-foreground">{fmt(item.total)}</td>
                       <td className="px-2 py-1.5">
                         <button onClick={() => removeItem(idx)}
                           className="rounded p-1 text-zinc-300 hover:text-red-400 hover:bg-red-50 transition-colors opacity-0 group-hover:opacity-100">
@@ -345,10 +345,10 @@ export function CreditDebitNoteForm({ invoice, invoiceItems, noteType, companyId
         {items.length > 0 && (
           <div className="flex justify-end">
             <div className="w-52 rounded-lg border border-zinc-200 overflow-hidden text-sm">
-              <div className="flex justify-between px-3 py-1.5 text-zinc-500 border-b border-zinc-100">
+              <div className="flex justify-between px-3 py-1.5 text-muted-foreground border-b border-zinc-100">
                 <span>Subtotal</span><span>{fmt(totals.subtotal)}</span>
               </div>
-              <div className="flex justify-between px-3 py-1.5 text-zinc-500 border-b border-zinc-100">
+              <div className="flex justify-between px-3 py-1.5 text-muted-foreground border-b border-zinc-100">
                 <span>IVA</span><span>{fmt(totals.tax)}</span>
               </div>
               <div className={`flex justify-between px-3 py-2 font-bold ${noteType === 'credit' ? 'bg-orange-50 text-orange-700' : 'bg-blue-50 text-blue-700'}`}>
