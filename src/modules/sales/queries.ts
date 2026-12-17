@@ -65,6 +65,10 @@ export type InvoiceWithCustomer = {
   // Respuesta cruda de la DIAN (SendBillSync/GetStatus), para el panel
   // "Ver detalle tecnico DIAN" -- hallazgo 16dic2026, ver fix_fe_dian_response_column.sql
   fe_dian_response?: Record<string, unknown> | null
+  // ── Anulación (migración 057_void_columns.sql, 17 dic 2026) ──
+  voided_at?:   string | null
+  voided_by?:   string | null
+  void_reason?: string | null
 }
 
 export type ReceiptWithDetails = {
@@ -278,6 +282,15 @@ export async function deleteInvoices(ids: string[]) {
     .delete()
     .in('id', ids)
     .eq('status', 'draft')
+  if (error) throw new Error(error.message)
+}
+
+export async function voidInvoice(invoiceId: string, reason: string) {
+  const supabase = createClient()
+  const { error } = await supabase.rpc('void_invoice', {
+    p_invoice_id: invoiceId,
+    p_reason: reason,
+  })
   if (error) throw new Error(error.message)
 }
 
@@ -709,6 +722,10 @@ export type CreditDebitNote = {
   fe_sent_at?:     string | null
   // Respuesta cruda de la DIAN, para "Ver detalle tecnico DIAN" -- hallazgo 16dic2026
   fe_dian_response?: Record<string, unknown> | null
+  // ── Anulación (migración 057_void_columns.sql, 17 dic 2026) ──
+  voided_at?:   string | null
+  voided_by?:   string | null
+  void_reason?: string | null
 }
 
 export type CreditDebitNoteItem = {
@@ -799,4 +816,41 @@ export async function createCreditDebitNote(payload: CreateCreditDebitNotePayloa
   })
   if (error) throw new Error(error.message)
   return data as string
+}
+
+export async function voidCreditDebitNote(noteId: string, reason: string) {
+  const supabase = createClient()
+  const { error } = await supabase.rpc('void_credit_debit_note', {
+    p_note_id: noteId,
+    p_reason: reason,
+  })
+  if (error) throw new Error(error.message)
+}
+
+/**
+ * ¿Puede el usuario actual anular documentos (factura/ticket/NC/ND) en
+ * esta empresa? True para el Administrador, o para cualquier otro
+ * usuario al que un admin le haya activado company_users.can_void_documents
+ * (migración 056, 17 dic 2026). Se lee directo de company_users -- la
+ * política de SELECT (migraciones 012/013) ya permite a cualquier
+ * miembro ver las filas de su propia empresa, así que no hace falta
+ * pasar por una ruta /api con admin client solo para leer esto.
+ */
+export function useCanVoidDocuments(companyId?: string) {
+  return useQuery({
+    queryKey: ['can-void-documents', companyId],
+    queryFn: async () => {
+      const supabase = createClient()
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return false
+      const { data } = await supabase
+        .from('company_users')
+        .select('role, can_void_documents')
+        .eq('company_id', companyId!)
+        .eq('user_id', user.id)
+        .maybeSingle()
+      return !!data && (data.role === 'admin' || data.can_void_documents === true)
+    },
+    enabled: !!companyId,
+  })
 }

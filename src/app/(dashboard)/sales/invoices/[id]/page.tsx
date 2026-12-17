@@ -3,13 +3,13 @@
 import { useMemo, useState, useEffect } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, AlertCircle, Loader2, FileText, Printer, Ban, Link2, Receipt, FileMinus, FilePlus, AlertTriangle } from 'lucide-react'
+import { ArrowLeft, AlertCircle, Loader2, FileText, Printer, Ban, Link2, Receipt, FileMinus, FilePlus, AlertTriangle, ShieldAlert } from 'lucide-react'
 import { useCustomers } from '@/modules/customers/queries'
 import { useCommissionAgents } from '@/modules/payroll/queries'
 import { useCompanyStore } from '@/store/useCompanyStore'
 import {
   useInvoice, useInvoiceItems, cancelInvoice, updateInvoiceAgent, useReceipts,
-  useCreditDebitNotes, useCreditDebitNoteItems,
+  useCreditDebitNotes, useCreditDebitNoteItems, voidInvoice, voidCreditDebitNote, useCanVoidDocuments,
   type CreditDebitNote,
 } from '@/modules/sales/queries'
 import { DocumentViewer, type DocData } from '@/modules/sales/components/document-viewer'
@@ -51,6 +51,10 @@ export default function EditInvoicePage() {
   const [showDoc, setShowDoc]             = useState(false)
   const [autoPrint, setAutoPrint]         = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
+  const [confirmVoid, setConfirmVoid]     = useState(false)
+  const [voidReason, setVoidReason]       = useState('')
+  const [voidingNote, setVoidingNote]     = useState<CreditDebitNote | null>(null)
+  const [voidNoteReason, setVoidNoteReason] = useState('')
   const [noteType, setNoteType]           = useState<'credit' | 'debit' | null>(null)
   const [viewingNoteId, setViewingNoteId] = useState<string | null>(null)
   const [agentSaved, setAgentSaved]       = useState(false)
@@ -67,6 +71,7 @@ export default function EditInvoicePage() {
   )
   const { data: noteItems = []     } = useCreditDebitNoteItems(viewingNote?.id)
   const { data: commissionAgents = [] } = useCommissionAgents(activeCompanyId ?? undefined)
+  const { data: canVoid } = useCanVoidDocuments(activeCompanyId ?? undefined)
 
   const agentMut = useMutation({
     mutationFn: (agentId: string | null) => updateInvoiceAgent(id, agentId),
@@ -77,6 +82,7 @@ export default function EditInvoicePage() {
     },
   })
   const invoiceReceipts = allReceipts.filter(r => r.invoice_id === id)
+  const invoiceAmountPaid = invoiceReceipts[0]?.amount_paid ?? 0
 
   const { expiryAlert, certAlert } = getDianAlerts(company)
   const ivaMode         = isIvaResponsible(company?.fiscal_regime)
@@ -103,6 +109,19 @@ export default function EditInvoicePage() {
 
   // Facturas siempre en modo lectura — la edición se hace en la cotización
   const isDraft = invoice?.status === 'draft'
+  // Elegible para "Anular" (documento ya emitido, migraciones 056-058):
+  // nunca enviado a la DIAN, sin notas asociadas, y el usuario actual
+  // tiene permiso (admin o can_void_documents). La función SQL vuelve a
+  // validar todo esto del lado del servidor -- esto solo decide si se
+  // muestra el botón.
+  const canVoidThis = !!invoice
+    && invoice.status === 'issued'
+    && !invoice.voided_at
+    && !invoice.fe_dian_status
+    && !invoice.fe_sent_at
+    && creditDebitNotes.length === 0
+    && invoiceAmountPaid === 0
+    && !!canVoid
 
   const totals = useMemo(() => ({
     subtotal: items.reduce((s, i) => s + i.subtotal, 0),
@@ -116,6 +135,35 @@ export default function EditInvoicePage() {
       queryClient.invalidateQueries({ queryKey: ['invoices', activeCompanyId] })
       queryClient.invalidateQueries({ queryKey: ['invoice',  id] })
       router.push('/sales')
+    },
+    onError: (e: Error) => setError(e.message),
+  })
+
+  // Anular factura/ticket ya emitida (migraciones 056-058, 17 dic 2026).
+  // Distinto del "Anular" de arriba (cancelMut), que solo existe para
+  // borradores heredados del sistema anterior -- este es para documentos
+  // YA EMITIDOS que nunca se enviaron a la DIAN. La función SQL
+  // void_invoice valida de nuevo todas las condiciones (permiso, no
+  // enviado a la DIAN, sin pagos, sin notas) del lado del servidor --
+  // este botón solo se oculta en la UI cuando ya sabemos que no aplica.
+  const voidMut = useMutation({
+    mutationFn: () => voidInvoice(id, voidReason.trim() || 'Sin motivo especificado'),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['invoices', activeCompanyId] })
+      queryClient.invalidateQueries({ queryKey: ['invoice',  id] })
+      setConfirmVoid(false)
+      setVoidReason('')
+    },
+    onError: (e: Error) => setError(e.message),
+  })
+
+  const voidNoteMut = useMutation({
+    mutationFn: (noteId: string) => voidCreditDebitNote(noteId, voidNoteReason.trim() || 'Sin motivo especificado'),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['credit_debit_notes', id] })
+      queryClient.invalidateQueries({ queryKey: ['invoice', id] })
+      setVoidingNote(null)
+      setVoidNoteReason('')
     },
     onError: (e: Error) => setError(e.message),
   })
@@ -184,7 +232,9 @@ export default function EditInvoicePage() {
     )
   }
 
-  const statusCfg = STATUS_CFG[invoice.status] ?? { label: invoice.status, cls: 'bg-zinc-100 text-zinc-600' }
+  const statusCfg = invoice.voided_at
+    ? { label: 'Anulada', cls: 'bg-red-100 text-red-600' }
+    : STATUS_CFG[invoice.status] ?? { label: invoice.status, cls: 'bg-zinc-100 text-zinc-600' }
   const isTicket  = invoice.document_type === 'ticket'
 
   return (
@@ -211,7 +261,7 @@ export default function EditInvoicePage() {
 
         <div className="flex items-center gap-2">
           {/* Notas Crédito / Débito — solo facturas emitidas */}
-          {invoice.status === 'issued' && !isTicket && (
+          {invoice.status === 'issued' && !invoice.voided_at && !isTicket && (
             <>
               <button onClick={() => canEdit ? setNoteType('credit') : alertNoEditAccess()}
                 className="flex items-center gap-1.5 rounded-lg border border-orange-200 px-3 py-2 text-xs font-medium text-orange-600 hover:bg-orange-50 transition-colors">
@@ -244,6 +294,16 @@ export default function EditInvoicePage() {
                 No
               </button>
             </div>
+          )}
+          {/* Anular factura/ticket ya emitida -- solo admin o usuario
+              autorizado, y solo si nunca se envió a la DIAN (migraciones
+              056-058) */}
+          {canVoidThis && (
+            <button onClick={() => setConfirmVoid(true)}
+              className="flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 transition-colors">
+              <ShieldAlert className="h-4 w-4" />
+              Anular {isTicket ? 'ticket' : 'factura'}
+            </button>
           )}
           <button onClick={() => { setAutoPrint(false); setShowDoc(true) }}
             className="flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-50 transition-colors">
@@ -310,17 +370,30 @@ export default function EditInvoicePage() {
               {r.receipt_number}
             </button>
           ))}
-          {creditDebitNotes.map(n => (
-            <button key={n.id} onClick={() => setViewingNoteId(n.id)}
-              className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-mono font-medium transition-colors ${
-                n.type === 'credit'
-                  ? 'text-orange-700 bg-orange-50 hover:bg-orange-100'
-                  : 'text-blue-700 bg-blue-50 hover:bg-blue-100'
-              }`}>
-              {n.type === 'credit' ? <FileMinus className="h-3 w-3" /> : <FilePlus className="h-3 w-3" />}
-              {n.note_number}
-            </button>
-          ))}
+          {creditDebitNotes.map(n => {
+            const noteCanVoid = !n.voided_at && !n.fe_dian_status && !n.fe_sent_at && invoiceAmountPaid === 0 && !!canVoid
+            return (
+              <span key={n.id} className="inline-flex items-center gap-0.5">
+                <button onClick={() => setViewingNoteId(n.id)}
+                  className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-mono font-medium transition-colors ${
+                    n.voided_at
+                      ? 'text-zinc-400 bg-zinc-100 line-through'
+                      : n.type === 'credit'
+                        ? 'text-orange-700 bg-orange-50 hover:bg-orange-100'
+                        : 'text-blue-700 bg-blue-50 hover:bg-blue-100'
+                  }`}>
+                  {n.type === 'credit' ? <FileMinus className="h-3 w-3" /> : <FilePlus className="h-3 w-3" />}
+                  {n.note_number}
+                </button>
+                {noteCanVoid && (
+                  <button onClick={() => setVoidingNote(n)} title={`Anular ${n.note_number}`}
+                    className="rounded-md p-1 text-red-400 hover:bg-red-50 hover:text-red-600 transition-colors">
+                    <ShieldAlert className="h-3 w-3" />
+                  </button>
+                )}
+              </span>
+            )
+          })}
         </div>
       )}
 
@@ -329,6 +402,16 @@ export default function EditInvoicePage() {
         <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           Esta es una factura en borrador del sistema anterior. Si ya no la necesitas, usa el botón <strong>Anular</strong>.
+        </div>
+      )}
+
+      {/* Banner: documento anulado */}
+      {invoice.voided_at && (
+        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+          {isTicket ? 'Este ticket' : 'Esta factura'} fue anulada el {new Date(invoice.voided_at).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' })}.
+          {invoice.void_reason && <> Motivo: <strong>{invoice.void_reason}</strong>.</>}
+          {' '}Se revirtió el inventario y el comprobante contable que había generado.
         </div>
       )}
 
@@ -502,6 +585,93 @@ export default function EditInvoicePage() {
           autoPrint={autoPrint}
         />
       )}
+
+      {/* Modal: confirmar anulación de factura/ticket */}
+      <Dialog open={confirmVoid} onOpenChange={(open) => { if (!open) { setConfirmVoid(false); setVoidReason('') } }}>
+        <DialogContent className="sm:max-w-[480px] rounded-2xl shadow-xl border-zinc-100">
+          <DialogTitle className="text-base font-semibold text-zinc-900">
+            Anular {isTicket ? 'ticket' : 'factura'} {invoice.invoice_number}
+          </DialogTitle>
+          <div className="space-y-3 pt-1">
+            <p className="text-sm text-zinc-600">
+              Esta acción revertirá el stock de los productos vendidos y el comprobante
+              contable que esta {isTicket ? 'venta' : 'factura'} había generado. El documento
+              no se borra: queda marcado como anulado, con el motivo que escribas abajo, para
+              que quede el rastro de qué pasó.
+            </p>
+            <div>
+              <label className="block text-xs font-medium text-zinc-500 mb-1">Motivo de la anulación</label>
+              <textarea
+                value={voidReason}
+                onChange={e => setVoidReason(e.target.value)}
+                rows={3}
+                placeholder="Ej.: Factura duplicada, error en el cliente, venta de prueba..."
+                className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-400/15 transition-colors"
+              />
+            </div>
+            {error && (
+              <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" /><span>{error}</span>
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button onClick={() => { setConfirmVoid(false); setVoidReason('') }}
+                className="rounded-lg border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-50 transition-colors">
+                Cancelar
+              </button>
+              <button onClick={() => voidMut.mutate()} disabled={voidMut.isPending}
+                className="flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50 transition-colors">
+                {voidMut.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                Sí, anular {isTicket ? 'ticket' : 'factura'}
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: confirmar anulación de Nota Crédito/Débito */}
+      <Dialog open={!!voidingNote} onOpenChange={(open) => { if (!open) { setVoidingNote(null); setVoidNoteReason('') } }}>
+        <DialogContent className="sm:max-w-[480px] rounded-2xl shadow-xl border-zinc-100">
+          <DialogTitle className="text-base font-semibold text-zinc-900">
+            Anular {voidingNote?.type === 'credit' ? 'Nota Crédito' : 'Nota Débito'} {voidingNote?.note_number}
+          </DialogTitle>
+          <div className="space-y-3 pt-1">
+            <p className="text-sm text-zinc-600">
+              Esto revierte el ajuste que esta nota había hecho al saldo de la factura
+              {voidingNote?.type === 'credit' && voidingNote && ['return', 'cancellation', 'defective'].includes(voidingNote.reason)
+                ? ' y el stock que había devuelto al inventario.'
+                : '.'}
+              {' '}La nota no se borra: queda marcada como anulada.
+            </p>
+            <div>
+              <label className="block text-xs font-medium text-zinc-500 mb-1">Motivo de la anulación</label>
+              <textarea
+                value={voidNoteReason}
+                onChange={e => setVoidNoteReason(e.target.value)}
+                rows={3}
+                placeholder="Ej.: Nota creada por error, duplicada..."
+                className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-400/15 transition-colors"
+              />
+            </div>
+            {error && (
+              <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" /><span>{error}</span>
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button onClick={() => { setVoidingNote(null); setVoidNoteReason('') }}
+                className="rounded-lg border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-50 transition-colors">
+                Cancelar
+              </button>
+              <button onClick={() => voidingNote && voidNoteMut.mutate(voidingNote.id)} disabled={voidNoteMut.isPending}
+                className="flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50 transition-colors">
+                {voidNoteMut.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                Sí, anular nota
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Modal: Nota Crédito / Débito */}
       <Dialog open={!!noteType} onOpenChange={(open) => !open && setNoteType(null)}>

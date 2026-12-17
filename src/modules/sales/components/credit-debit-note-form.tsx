@@ -11,11 +11,20 @@ import { useProducts } from '@/modules/products/queries'
 
 const CREDIT_REASONS = [
   { value: 'return',           label: 'Devolución parcial de bienes' },
+  { value: 'defective',        label: 'Producto defectuoso' },
   { value: 'discount',         label: 'Descuento / bonificación no aplicado' },
   { value: 'cancellation',     label: 'Anulación total de la factura' },
   { value: 'price_adjustment', label: 'Ajuste de precio acordado' },
   { value: 'other',            label: 'Otro' },
 ]
+
+// Razones que implican mercancía física de vuelta al inventario (17 dic
+// 2026, a pedido explícito de Deisy: "cualquier producto que ingrese debe
+// registrarse según su documento incluyendo las notas crédito"). El resto
+// de razones (descuento, ajuste de precio, otro) son puramente monetarias
+// y no deben tocar el stock -- ver la misma lista replicada en
+// create_credit_debit_note (migración 055_credit_note_stock_return.sql).
+export const CREDIT_REASONS_THAT_RETURN_STOCK = ['return', 'cancellation', 'defective']
 
 const DEBIT_REASONS = [
   { value: 'interest',      label: 'Intereses por mora' },
