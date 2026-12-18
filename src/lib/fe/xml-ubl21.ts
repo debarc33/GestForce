@@ -172,6 +172,26 @@ const esc = (s: string | null | undefined) =>
 const fmt2 = (n: number) => n.toFixed(2)
 const fmt6 = (n: number) => n.toFixed(6)
 
+/**
+ * Hallazgo 18 dic 2026 (aviso no bloqueante FAZ09, visto en la aceptacion de
+ * SETP990000005 el 16 dic): cac:Item/cac:StandardItemIdentification nunca se
+ * generaba. El Anexo Tecnico (numerales FAZ09-FAZ15, tabla 13.3.5 'Productos
+ * @schemeID, @schemeName, @schemeAgencyID') exige el grupo, pero no exige que
+ * el contribuyente use UNSPSC/GTIN/partida arancelaria -- existe justamente un
+ * codigo @schemeID='999' ('Estandar de adopcion del contribuyente') para
+ * cuando se usa un codigo propio: la tabla dice explicitamente que con
+ * schemeID=999 el valor de @schemeName NO se valida y @schemeAgencyID NO debe
+ * usarse. No hace falta entonces clasificar cada producto contra el catalogo
+ * UNSPSC (miles de codigos) -- basta con declarar el propio SKU de GestForce
+ * como 'estandar propio'. Si el producto no tiene SKU cargado, se usa su
+ * nombre (truncado a 50 caracteres, mismo limite visto en
+ * SellersItemIdentification/cbc:ID) para que el grupo nunca quede vacio.
+ */
+function standardItemCode(sku: string | null | undefined, productName: string): string {
+  const raw = (sku && sku.trim()) || productName
+  return raw.trim().slice(0, 50)
+}
+
 /** Mapa tipo documento DIAN */
 const DOC_TYPE_MAP: Record<string, { code: string; name: string }> = {
   CC:  { code: '13', name: 'Cédula de ciudadanía' },
@@ -532,6 +552,9 @@ export function generateXMLUBL21(p: XMLInvoiceParams): string {
       <cac:Item>
         <cbc:Description>${esc(item.product_name)}</cbc:Description>
         ${item.sku ? `<cac:SellersItemIdentification><cbc:ID>${esc(item.sku)}</cbc:ID></cac:SellersItemIdentification>` : ''}
+        <cac:StandardItemIdentification>
+          <cbc:ID schemeID="999" schemeName="Código interno">${esc(standardItemCode(item.sku, item.product_name))}</cbc:ID>
+        </cac:StandardItemIdentification>
       </cac:Item>
       <cac:Price>
         <cbc:PriceAmount currencyID="COP">${fmt6(item.unit_price)}</cbc:PriceAmount>
